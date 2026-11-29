@@ -1,0 +1,568 @@
+/* Indexed CRM — UI */
+(function () {
+  const C = window.CRM, S = window.Store;
+  const $ = (s, el) => (el || document).querySelector(s);
+  const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const f = C.fmt, fk = (n) => C.fmt(n, { compact: true });
+  const db = () => S.db;
+  const acct = (id) => db().accounts.find(a => a.id === id) || { name: "—", id };
+  const today = () => C.today();
+  const fdate = (s) => s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "2-digit", timeZone: "UTC" }) : "—";
+
+  const ui = { pipeView: "table", pipeFilter: { q: "", type: "", channel: "", sourcer: "", status: "open" }, sort: { key: "inYear", dir: -1 }, acctQ: "" };
+
+  /* ---------- helpers ---------- */
+  function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+  function stat(label, value, sub, hero) { return `<div class="stat"><div class="label">${esc(label)}</div><div class="value ${hero ? "hero" : ""}">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`; }
+  function stageTag(d) {
+    const s = C.stage(db(), d.stage);
+    const cls = d.stage === 6 ? "good" : d.stage === 7 ? "poor" : d.stage >= 4 ? "teal" : "mute";
+    return `<span class="tag"><span class="dot ${cls}"></span>${d.stage} · ${esc(s.name)}</span>`;
+  }
+  function typeTag(t) { return `<span class="tag">${esc(t)}</span>`; }
+  function opts(list, sel, blank) { return (blank != null ? `<option value="">${esc(blank)}</option>` : "") + list.map(o => { const v = typeof o === "object" ? o.v : o, l = typeof o === "object" ? o.l : o; return `<option value="${esc(v)}" ${String(v) === String(sel ?? "") ? "selected" : ""}>${esc(l)}</option>`; }).join(""); }
+  function nextStepCell(d) {
+    if (!C.isOpen(d)) return `<span class="dim">—</span>`;
+    if (!d.nextStep) return `<span class="tag"><span class="dot warn"></span>No next step</span>`;
+    const late = d.nextStepDate && d.nextStepDate < today();
+    return `<div style="max-width:260px">${esc(d.nextStep)}</div><div class="note">${late ? `<span style="color:var(--poor)">Overdue · ${fdate(d.nextStepDate)}</span>` : fdate(d.nextStepDate)}</div>`;
+  }
+
+  /* ---------- router ---------- */
+  const routes = {
+    "": viewCommand, "pipeline": viewPipeline, "accounts": viewAccounts, "account": viewAccount,
+    "scorecard": viewScorecard, "inputs": viewInputs, "setup": viewSettings
+  };
+  function render() {
+    const h = location.hash.replace(/^#\/?/, "");
+    let path = h, arg;
+    if (h.startsWith("account-")) { path = "account"; arg = h.slice(8); }
+    if (path === "settings") path = "setup";
+    const view = routes[path] || viewCommand;
+    $$(".nav a").forEach(a => a.classList.toggle("active", a.dataset.r === (path === "account" ? "accounts" : path)));
+    $("#main").innerHTML = view(arg);
+    bind[path === "" ? "command" : path] && bind[path === "" ? "command" : path](arg);
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- 1. Command Centre ---------- */
+  function viewCommand() {
+    const d = db(), g = C.goal(d), y = d.settings.goalYear;
+    const fc = C.forecastByCat(d), radar = C.renewalRadar(d), stale = C.staleDeals(d);
+    const w = (x) => Math.max(0, Math.min(100, x / g.goal * 100));
+    const bBooked = w(g.booked.fpa), bPend = w(g.booked.wonPending), bW = w(g.pipeline.weighted);
+    const nb = C.newBusiness(d), ret = C.retention(d);
+    const covCls = g.coverageWeighted >= 1 ? "good" : g.coverageWeighted >= 0.6 ? "warn" : "poor";
+    return `
+    <div class="page-head"><div><div class="eyebrow">Command Centre</div><h1>${y} revenue goal</h1><p>Booked comes from FP&A (synced ${fdate(d.fpa.syncedAt)}). Pipeline is valued on ${y} revenue only.</p></div>
+      <div><button class="btn" data-act="new-deal">Add deal →</button></div></div>
+
+    ${S.needsSeed ? `<div class="warnbox" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span>The shared CRM is empty. ${S.isAdmin() ? "Import the starting-data file in Settings, or start from a blank template." : "An admin needs to load the starting data."}</span>${S.isAdmin() ? `<span style="display:flex;gap:8px"><a class="btn ghost sm" href="#setup">Import in Settings →</a><button class="btn sm" data-act="seed">Start blank</button></span>` : ""}</div>` : ""}
+    <div class="panel accent goal">
+      <div class="goal-top">
+        <div><div class="eyebrow">Booked ${y} revenue</div><div class="goal-num num"><span class="teal">${fk(g.booked.total)}</span> <span class="of">/ ${fk(g.goal)}</span></div></div>
+        <div style="text-align:right"><div class="eyebrow">To go</div><div class="goal-num num" style="font-size:40px">${fk(g.gap)}</div></div>
+      </div>
+      <div class="bar"><span class="b-weighted" style="left:${bBooked + bPend}%;width:${Math.min(bW, 100 - bBooked - bPend)}%"></span><span class="b-booked" style="width:${bBooked}%"></span><span class="b-pending" style="left:${bBooked}%;width:${bPend}%"></span></div>
+      <div class="legend"><span><i style="background:var(--teal)"></i>Booked in FP&A ${f(g.booked.fpa)}</span><span><i style="background:var(--teal);opacity:.55"></i>Won, not yet in FP&A ${f(g.booked.wonPending)}</span><span><i style="background:rgba(87,215,226,0.28)"></i>Weighted pipeline ${f(g.pipeline.weighted)}</span><span class="spacer"></span><span>${C.pct(g.pct)} of goal</span></div>
+    </div>
+
+    <div class="section"><div class="eyebrow">The numbers Anjan watches</div>
+      <div class="grid g4">
+        ${stat("1 · Booked", f(g.booked.total), `${C.pct(g.pct)} of ${fk(g.goal)}`, true)}
+        ${stat("2 · Renewal value of book", f(g.pipeline.renewal.raw), `${g.pipeline.renewal.n} open renewals · weighted ${fk(g.pipeline.renewal.weighted)}`)}
+        ${stat("3 · Upsell / projects", f(g.pipeline.expansion.raw), `${g.pipeline.expansion.n} open · weighted ${fk(g.pipeline.expansion.weighted)}`)}
+        ${stat("New business pipeline", f(g.pipeline.newbiz.raw), `${g.pipeline.newbiz.n} open · weighted ${fk(g.pipeline.newbiz.weighted)}`)}
+      </div></div>
+
+    <div class="section grid g4">
+      ${stat("Gap to goal", f(g.gap), "Goal minus booked")}
+      ${stat("Pipeline coverage", `<span class="tag" style="font-size:22px;padding:0 10px;border:none;background:none"><span class="dot ${covCls}"></span>${isFinite(g.coverageWeighted) ? g.coverageWeighted.toFixed(2) + "×" : "—"}</span>`, `Weighted · raw ${isFinite(g.coverageRaw) ? g.coverageRaw.toFixed(2) + "×" : "—"}`)}
+      ${stat("Projected " + y, f(g.projected), "Booked + weighted pipeline")}
+      ${stat("Still to find", f(g.shortfall), g.shortfall > 0 ? "New pipeline needed beyond today's" : "Covered if pipeline converts")}
+    </div>
+
+    <div class="section grid g2">
+      <div class="panel"><div class="eyebrow">Forecast categories · ${y} revenue</div>
+        ${["Commit", "Best case", "Pipeline"].map(k => `<div class="list-row"><div><b>${k}</b> <span class="note">${k === "Commit" ? "Stage 5" : k === "Best case" ? "Stage 4" : "Stages 1–3"}</span></div><div class="num" style="min-width:200px"><div class="hbar ${k === "Commit" ? "" : "white"}"><span style="width:${Math.min(100, fc[k] / Math.max(1, g.gap) * 100)}%"></span></div><div style="text-align:right;font-weight:700">${f(fc[k])}</div></div></div>`).join("")}
+      </div>
+      <div class="panel"><div class="eyebrow">Anirban · on track to earn</div>
+        ${d.settings.bonus.annualVariable ? "" : `<div class="warnbox" style="margin-bottom:10px">Enter the annual variable in <a href="#setup">Settings</a> to show retention payout in dollars.</div>`}
+        <div class="list-row"><div><b>Retention</b><div class="note">${C.pct(ret.ratio)} of ${f(ret.opening)} opening MRR · floor ${C.pct(ret.floor)}</div></div><div class="num" style="font-weight:800;font-size:18px">${f(ret.payout)}</div></div>
+        <div class="list-row"><div><b>New business</b><div class="note">Signed ${f(nb.signed)} · with weighted pipeline ${f(nb.signed + nb.weightedOpen)}</div></div><div class="num" style="font-weight:800;font-size:18px">${f(nb.onTrack.total)}</div></div>
+        <div style="margin-top:8px"><a href="#scorecard">Open scorecard →</a></div>
+      </div>
+    </div>
+
+    <div class="section grid g2">
+      <div class="panel"><div class="eyebrow">Renewal radar · next ${d.settings.renewalRadarDays} days</div>
+        ${radar.length ? radar.map(r => `<div class="list-row"><div><a href="#account-${r.account.id}"><b>${esc(r.account.name)}</b></a><div class="note">${f(r.account.mrr)}/mo · ends ${fdate(r.account.contractEnd)}</div></div><div style="text-align:right">${r.deal ? stageTag(r.deal) : `<span class="tag"><span class="dot poor"></span>No renewal deal</span>`}<div class="note" style="color:${r.days < 0 ? "var(--poor)" : r.days < 30 ? "var(--warn)" : "var(--text-2)"}">${r.days < 0 ? Math.abs(r.days) + " days past end" : r.days + " days left"}</div></div></div>`).join("") : `<div class="empty">No contracts ending in the window.</div>`}
+      </div>
+      <div class="panel"><div class="eyebrow">Needs attention · ${stale.length} deals</div>
+        ${stale.length ? stale.slice(0, 8).map(dl => `<div class="list-row click" data-deal="${dl.id}" style="cursor:pointer"><div><b>${esc(dl.name)}</b><div class="note">${esc(dl.owner || "")} · ${dl.nextStep ? "Next step overdue " + fdate(dl.nextStepDate) : "No next step set"}</div></div><div class="num">${fk(C.inYear(dl, y))}</div></div>`).join("") : `<div class="empty">Every open deal has a current next step.</div>`}
+      </div>
+    </div>
+
+    <div class="section"><div class="page-head" style="margin-bottom:12px"><div><div class="eyebrow">Live pipeline</div><h2 style="margin:0">Open deals by ${y} value</h2></div><a href="#pipeline">Full pipeline →</a></div>
+      ${pipelineTable(d.deals.filter(C.isOpen).sort((a, b) => C.inYear(b, y) - C.inYear(a, y)).slice(0, 12), true)}
+    </div>`;
+  }
+
+  function pipelineTable(rows, compact) {
+    const y = db().settings.goalYear;
+    if (!rows.length) return `<div class="panel empty">No deals match.</div>`;
+    const tot = rows.reduce((a, d) => a + C.inYear(d, y), 0), totW = rows.reduce((a, d) => a + C.inYear(d, y) * C.stage(db(), d.stage).prob, 0);
+    const th = (k, l, r) => `<th class="${r ? "r" : ""}" data-sort="${k}">${l}${ui.sort.key === k ? (ui.sort.dir > 0 ? " ↑" : " ↓") : ""}</th>`;
+    return `<div class="table-wrap"><table><thead><tr>
+      ${th("account", "Client")}${th("type", "Type")}${th("existing", "New / existing")}${th("channel", "Channel")}${th("sourcer", "Sourcer")}${th("stage", "Stage")}
+      ${th("mrr", "MRR", 1)}${th("tcv", "Contract value", 1)}${th("inYear", y + " value", 1)}${th("weighted", "Weighted", 1)}${compact ? "" : th("close", "Close")}${compact ? "" : `<th>Next step</th>`}
+    </tr></thead><tbody>${rows.map(d => {
+      const a = acct(d.accountId), iy = C.inYear(d, y);
+      return `<tr class="click" data-deal="${d.id}">
+        <td><b>${esc(a.name)}</b><div class="note">${esc(d.name.replace(a.name, "").replace(/^\s*[—-]\s*/, "") || d.name)}</div></td>
+        <td>${typeTag(d.type)}</td><td>${d.type === "New" ? "New" : "Existing"}</td><td>${esc(d.channel)}</td><td>${esc(d.sourcer)}</td><td>${stageTag(d)}</td>
+        <td class="r num">${d.mrr ? f(d.mrr) : (d.oneTime ? `<span class="note">one-time</span>` : "—")}</td><td class="r num">${f(C.tcv(d))}</td>
+        <td class="r num"><b>${f(iy)}</b></td><td class="r num">${f(iy * C.stage(db(), d.stage).prob)}</td>
+        ${compact ? "" : `<td>${fdate(d.closeDate)}</td><td>${nextStepCell(d)}</td>`}
+      </tr>`;
+    }).join("")}</tbody><tfoot><tr><td colspan="8">${rows.length} deals</td><td class="r num">${f(tot)}</td><td class="r num">${f(totW)}</td>${compact ? "" : "<td></td><td></td>"}</tr></tfoot></table></div>`;
+  }
+
+  /* ---------- 2. Pipeline ---------- */
+  function filteredDeals() {
+    const d = db(), p = ui.pipeFilter, y = d.settings.goalYear, q = p.q.toLowerCase();
+    let rows = d.deals.filter(dl =>
+      (!p.type || dl.type === p.type) && (!p.channel || dl.channel === p.channel) && (!p.sourcer || dl.sourcer === p.sourcer) &&
+      (p.status === "all" || (p.status === "open" ? C.isOpen(dl) : p.status === "won" ? dl.stage === 6 : dl.stage === 7)) &&
+      (!q || (dl.name + " " + acct(dl.accountId).name + " " + (dl.notes || "")).toLowerCase().includes(q)));
+    const key = {
+      account: dl => acct(dl.accountId).name, type: dl => dl.type, existing: dl => dl.type === "New" ? 0 : 1, channel: dl => dl.channel, sourcer: dl => dl.sourcer,
+      stage: dl => dl.stage, mrr: dl => +dl.mrr || 0, tcv: C.tcv, inYear: dl => C.inYear(dl, y), weighted: dl => C.inYear(dl, y) * C.stage(d, dl.stage).prob, close: dl => dl.closeDate || ""
+    }[ui.sort.key] || (dl => C.inYear(dl, y));
+    rows.sort((a, b) => { const x = key(a), z = key(b); return (x > z ? 1 : x < z ? -1 : 0) * ui.sort.dir; });
+    return rows;
+  }
+  function viewPipeline() {
+    const s = db().settings, p = ui.pipeFilter;
+    return `<div class="page-head"><div><div class="eyebrow">Pipeline</div><h1>Every deal, one table</h1><p>Renewals and upsells of the book, plus new business. Drag cards in board view to change stage.</p></div>
+      <div style="display:flex;gap:10px"><div class="seg"><button data-view="table" class="${ui.pipeView === "table" ? "on" : ""}">Table</button><button data-view="board" class="${ui.pipeView === "board" ? "on" : ""}">Board</button></div><button class="btn" data-act="new-deal">Add deal →</button></div></div>
+      <div class="toolbar">
+        <input id="pq" placeholder="Search deals" value="${esc(p.q)}">
+        <select id="pstatus">${opts([{ v: "open", l: "Open" }, { v: "won", l: "Won" }, { v: "lost", l: "Lost" }, { v: "all", l: "All" }], p.status)}</select>
+        <select id="ptype">${opts(s.dealTypes, p.type, "All types")}</select>
+        <select id="pchannel">${opts(s.channels, p.channel, "All channels")}</select>
+        <select id="psourcer">${opts(s.sourcers, p.sourcer, "All sourcers")}</select>
+        <span class="spacer"></span><button class="btn ghost sm" data-act="export-csv">Export CSV</button>
+      </div>
+      <div id="pipe-body">${ui.pipeView === "table" ? pipelineTable(filteredDeals()) : board()}</div>`;
+  }
+  function board() {
+    const d = db(), y = d.settings.goalYear, rows = filteredDeals().filter(x => ui.pipeFilter.status !== "open" || true);
+    const all = ui.pipeFilter.status === "open" ? d.deals.filter(dl => rows.includes(dl) || ((dl.stage === 6 || dl.stage === 7) && matchesNonStatus(dl))) : rows;
+    return `<div class="kanban">${d.settings.stages.map(st => {
+      const cards = all.filter(x => x.stage === st.id), tot = cards.reduce((a, x) => a + C.inYear(x, y), 0);
+      return `<div class="col" data-stage="${st.id}"><div class="col-h"><div><div class="eyebrow" style="margin:0">${st.id} · ${esc(st.name)}</div><div class="note">${C.pct(st.prob)} · ${cards.length}</div></div><b class="num">${fk(tot)}</b></div>
+        ${cards.map(x => `<div class="card" draggable="true" data-deal="${x.id}"><div class="t">${esc(acct(x.accountId).name)}</div><div class="note">${esc(x.type)} · ${esc(x.sourcer)}</div><div style="display:flex;justify-content:space-between;margin-top:6px"><span class="num"><b>${fk(C.inYear(x, y))}</b></span><span class="note">${x.nextStepDate && x.nextStepDate < today() && C.isOpen(x) ? `<span style="color:var(--poor)">overdue</span>` : fdate(x.closeDate)}</span></div></div>`).join("")}
+      </div>`;
+    }).join("")}</div>`;
+  }
+  function matchesNonStatus(dl) { const p = ui.pipeFilter, q = p.q.toLowerCase(); return (!p.type || dl.type === p.type) && (!p.channel || dl.channel === p.channel) && (!p.sourcer || dl.sourcer === p.sourcer) && (!q || (dl.name + acct(dl.accountId).name).toLowerCase().includes(q)); }
+
+  /* ---------- 3. Accounts ---------- */
+  function viewAccounts() {
+    const d = db(), y = d.settings.goalYear, booked = C.byAccountBooked(d), q = ui.acctQ.toLowerCase();
+    const rows = d.accounts.filter(a => !q || a.name.toLowerCase().includes(q)).sort((a, b) => (b.mrr || 0) - (a.mrr || 0) || a.name.localeCompare(b.name));
+    const order = { Active: 0, Prospect: 1, Churned: 2 };
+    rows.sort((a, b) => order[a.status] - order[b.status]);
+    const activeMrr = d.accounts.filter(a => a.status === "Active").reduce((s, a) => s + (+a.mrr || 0), 0);
+    return `<div class="page-head"><div><div class="eyebrow">Accounts</div><h1>Clients and prospects</h1><p>Active MRR <b class="teal num">${f(activeMrr)}</b> across ${d.accounts.filter(a => a.status === "Active").length} clients.</p></div><button class="btn" data-act="new-account">Add account →</button></div>
+      <div class="toolbar"><input id="aq" placeholder="Search accounts" value="${esc(ui.acctQ)}"></div>
+      <div class="table-wrap"><table><thead><tr><th>Account</th><th>Status</th><th>Entity</th><th>ICP</th><th>Owner</th><th class="r">MRR</th><th class="r">Booked ${y}</th><th>Contract end</th><th class="r">Open deals</th><th class="r">Open ${y} value</th></tr></thead><tbody>
+      ${rows.map(a => {
+        const open = d.deals.filter(x => x.accountId === a.id && C.isOpen(x)), ov = open.reduce((s, x) => s + C.inYear(x, y), 0);
+        const days = a.contractEnd ? C.daysBetween(today(), a.contractEnd) : null;
+        return `<tr class="click" data-account="${a.id}"><td><b>${esc(a.name)}</b><div class="note">${esc(a.industry || "")}</div></td>
+          <td><span class="tag"><span class="dot ${a.status === "Active" ? "good" : a.status === "Prospect" ? "teal" : "poor"}"></span>${a.status}</span></td><td>${a.entity}</td><td>${a.icp ? "Yes" : "—"}</td><td>${esc(a.owner || "")}</td>
+          <td class="r num">${a.mrr ? f(a.mrr) : "—"}</td><td class="r num">${booked[a.id] ? f(booked[a.id]) : "—"}</td>
+          <td>${fdate(a.contractEnd)}${a.status === "Active" && days != null && days <= 90 ? `<div class="note" style="color:${days < 30 ? "var(--warn)" : "var(--text-2)"}">${days < 0 ? "lapsed" : days + " days"}</div>` : ""}</td>
+          <td class="r num">${open.length || "—"}</td><td class="r num">${ov ? f(ov) : "—"}</td></tr>`;
+      }).join("")}</tbody></table></div>`;
+  }
+  function viewAccount(id) {
+    const d = db(), a = d.accounts.find(x => x.id === id), y = d.settings.goalYear;
+    if (!a) return `<div class="empty">Account not found. <a href="#accounts">Back</a></div>`;
+    const deals = d.deals.filter(x => x.accountId === id), contacts = d.contacts.filter(c => c.accountId === id);
+    const acts = d.activities.filter(x => x.accountId === id).sort((p, q) => q.date.localeCompare(p.date));
+    const fpaRows = d.fpa.rows.filter(r => r.accountId === id && r.month.startsWith(String(y)));
+    const open = deals.filter(C.isOpen);
+    return `<div class="page-head"><div><div class="eyebrow"><a href="#accounts" class="dim">Accounts</a> / ${esc(a.status)}</div><h1>${esc(a.name)}</h1><p>${esc(a.industry || "")} ${a.website ? `· <a href="https://${esc(a.website)}" target="_blank">${esc(a.website)} ↗</a>` : ""}</p></div>
+      <div style="display:flex;gap:10px"><button class="btn ghost" data-act="edit-account" data-id="${a.id}">Edit</button><button class="btn" data-act="new-deal" data-account="${a.id}">Add deal →</button></div></div>
+      <div class="grid g4">${stat("MRR", a.mrr ? f(a.mrr) : "—", a.entity === "BC" ? "Bravecore" : "Braveheart", true)}${stat("Booked " + y, f(fpaRows.reduce((s, r) => s + r.amount, 0)), fpaRows.length + " invoices in FP&A")}${stat("Contract end", fdate(a.contractEnd), a.contractEnd ? C.daysBetween(today(), a.contractEnd) + " days" : "")}${stat("Open pipeline " + y, f(open.reduce((s, x) => s + C.inYear(x, y), 0)), open.length + " open deals")}</div>
+      <div class="section grid g2">
+        <div class="panel"><div class="eyebrow">Details</div><div class="kv"><div>Owner</div><div>${esc(a.owner || "—")}</div><div>ICP fit</div><div>${a.icp ? "Yes" : "No"}</div><div>Entity</div><div>${a.entity}</div><div>Notes</div><div>${esc(a.notes || "—")}</div></div></div>
+        <div class="panel"><div style="display:flex;justify-content:space-between"><div class="eyebrow">Contacts</div><button class="btn ghost sm" data-act="new-contact" data-account="${a.id}">Add</button></div>
+          ${contacts.length ? contacts.map(c => `<div class="list-row"><div><b>${esc(c.name)}</b> ${c.decisionMaker ? `<span class="tag">Decision maker</span>` : ""}<div class="note">${esc(c.role || "")} ${c.email ? "· " + esc(c.email) : ""}</div></div><button class="btn ghost sm" data-act="edit-contact" data-id="${c.id}">Edit</button></div>`).join("") : `<div class="empty">No contacts yet.</div>`}
+        </div>
+      </div>
+      <div class="section"><div class="eyebrow">Deals</div>${pipelineTable(deals)}</div>
+      <div class="section grid g2">
+        <div class="panel"><div style="display:flex;justify-content:space-between"><div class="eyebrow">Activity</div><button class="btn ghost sm" data-act="new-activity" data-account="${a.id}">Log activity</button></div>
+          ${acts.length ? acts.map(x => `<div class="list-row" style="align-items:flex-start"><div><span class="tag">${esc(x.type)}</span> <span class="note">${fdate(x.date)} · ${esc(x.by)}</span><div style="margin-top:4px">${esc(x.note)}</div></div></div>`).join("") : `<div class="empty">No activity logged.</div>`}
+        </div>
+        <div class="panel"><div class="eyebrow">FP&A · ${y} invoices</div>
+          ${fpaRows.length ? fpaRows.map(r => `<div class="list-row"><span>${r.month}</span><span class="num">${f(r.amount)}</span></div>`).join("") : `<div class="empty">Nothing booked in FP&A for ${y}.</div>`}
+        </div>
+      </div>`;
+  }
+
+  /* ---------- 4. Scorecard ---------- */
+  function viewScorecard() {
+    const d = db(), b = d.settings.bonus, ret = C.retention(d), nb = C.newBusiness(d), y = d.settings.goalYear;
+    const v = +b.annualVariable || 0;
+    return `<div class="page-head"><div><div class="eyebrow">Scorecard · ${esc(b.person)}</div><h1>Variable pay tracker</h1><p>Retention on the 1 Dec 2026 book, plus progressive commission on new business signed from 1 Dec 2026 to 31 Dec ${y}.</p></div><a class="btn ghost" href="#setup">Edit plan →</a></div>
+      ${v ? "" : `<div class="warnbox" style="margin-bottom:16px">Annual variable not set. Retention payout shows $0 until you enter it in Settings.</div>`}
+      <div class="grid g4">
+        ${stat("Retained MRR", C.pct(ret.ratio), `${f(ret.current)} of ${f(ret.opening)} opening`, true)}
+        ${stat("Retention payout", f(ret.payout), `Max ${f(ret.max)} · ${ret.ratio < ret.floor ? "below " + C.pct(ret.floor) + " floor" : "factor " + C.pct(ret.factor)}`)}
+        ${stat("New business signed", f(nb.signed), `${nb.won.length} deals · ${b.newBusiness.basis === "signed" ? "contract value" : y + " revenue"}`)}
+        ${stat("Commission earned", f(nb.actual.total), `On track: ${f(nb.onTrack.total)} incl. weighted pipeline`)}
+      </div>
+      <div class="section grid g2">
+        <div class="panel"><div class="eyebrow">Retention · opening book (MRR at ${fdate(b.retention.openingDate)})</div>
+          <div class="table-wrap" style="border:none;background:none"><table><thead><tr><th>Account</th><th class="r">Opening</th><th class="r">Current</th><th class="r">Δ</th></tr></thead><tbody>
+          ${ret.lines.map(l => `<tr><td>${esc(l.account.name)} ${l.account.status !== "Active" ? `<span class="tag"><span class="dot poor"></span>${esc(l.account.status)}</span>` : ""}</td><td class="r num">${f(l.opening)}</td><td class="r num">${f(l.current)}</td><td class="r num" style="color:${l.current - l.opening < 0 ? "var(--poor)" : l.current - l.opening > 0 ? "var(--good)" : "var(--text-3)"}">${l.current - l.opening ? f(l.current - l.opening) : "—"}</td></tr>`).join("")}
+          </tbody><tfoot><tr><td>Total</td><td class="r num">${f(ret.opening)}</td><td class="r num">${f(ret.current)}</td><td class="r num">${C.pct(ret.ratio)}</td></tr></tfoot></table></div>
+          <p class="note">Rule: below ${C.pct(b.retention.floor)} retained pays 0. Above it pays variable × ${C.pct(b.retention.weight)} × retained %, capped at ${C.pct(b.retention.cap)}. Current MRR comes from each account's MRR field; churn an account by setting it to Churned.</p>
+        </div>
+        <div class="panel"><div class="eyebrow">New business · progressive slabs</div>
+          <table><thead><tr><th>Slab</th><th class="r">Rate</th><th class="r">Signed in slab</th><th class="r">Commission</th></tr></thead><tbody>
+          ${nb.actual.rows.map(r => `<tr><td>${fk(r.from)} – ${r.to == null ? "above" : fk(r.to)}</td><td class="r">${C.pct(r.rate)}</td><td class="r num">${f(r.inSlab)}</td><td class="r num">${f(r.commission)}</td></tr>`).join("")}
+          </tbody><tfoot><tr><td colspan="3">Earned to date</td><td class="r num">${f(nb.actual.total)}</td></tr></tfoot></table>
+          <p class="note">Counts New, Upsell and Project deals won from ${fdate(b.retention.openingDate)} to 31 Dec ${y}, credited to ${b.newBusiness.creditSourcer === "all" ? "all sourcers" : esc(b.newBusiness.creditSourcer)}. Renewals sit in the retention half.</p>
+          <div class="eyebrow" style="margin-top:14px">Won deals counted</div>
+          ${nb.won.length ? nb.won.map(x => `<div class="list-row"><span>${esc(x.name)}</span><span class="num">${f(b.newBusiness.basis === "signed" ? C.tcv(x) : C.inYear(x, y))}</span></div>`).join("") : `<div class="empty">No new business won in the plan window yet.</div>`}
+        </div>
+      </div>`;
+  }
+
+  /* ---------- 5. Inputs ---------- */
+  function viewInputs() {
+    const d = db(), ch = d.inputs.channels, wk = d.inputs.weeks.slice().sort((a, b) => b.weekOf.localeCompare(a.weekOf));
+    const mix = C.sourceMix(d), y = d.settings.goalYear, maxMix = Math.max(1, ...Object.values(mix).map(m => m.open + m.won));
+    return `<div class="page-head"><div><div class="eyebrow">Inputs</div><h1>Top of funnel</h1><p>Placeholders until the sources are defined. Each channel gets automated once its data source is agreed.</p></div><button class="btn" data-act="new-week">Log a week →</button></div>
+      <div class="grid g4">${ch.map(c => `<div class="panel tight"><div class="eyebrow">${esc(c.name)}</div><div class="note">${c.metrics.join(" · ")}</div><div style="margin-top:8px"><span class="tag"><span class="dot ${c.automated ? "good" : "warn"}"></span>${c.automated ? "Automated" : "Source: " + esc(c.source)}</span></div></div>`).join("")}</div>
+      <div class="section panel"><div class="eyebrow">Pipeline by channel · ${y} value</div>
+        ${Object.keys(mix).length ? Object.entries(mix).sort((a, b) => (b[1].open + b[1].won) - (a[1].open + a[1].won)).map(([k, m]) => `<div class="list-row"><div style="width:180px"><b>${esc(k)}</b><div class="note">${m.n} deals</div></div><div style="flex:1"><div class="hbar"><span style="width:${(m.open + m.won) / maxMix * 100}%"></span></div></div><div class="num" style="width:130px;text-align:right">${f(m.open + m.won)}</div></div>`).join("") : `<div class="empty">No deals.</div>`}
+      </div>
+      <div class="section"><div class="eyebrow">Weekly log</div>
+        ${wk.length ? `<div class="table-wrap"><table><thead><tr><th>Week of</th><th>Channel</th>${["m1", "m2", "m3", "m4"].map((m, i) => `<th class="r">Metric ${i + 1}</th>`).join("")}<th>By</th><th></th></tr></thead><tbody>${wk.map(w => { const c = ch.find(x => x.key === w.channel) || { name: w.channel, metrics: [] }; return `<tr><td>${fdate(w.weekOf)}</td><td>${esc(c.name)}</td>${[0, 1, 2, 3].map(i => `<td class="r num">${w.values[i] != null && w.values[i] !== "" ? esc(w.values[i]) + `<div class="note">${esc(c.metrics[i] || "")}</div>` : ""}</td>`).join("")}<td>${esc(w.by)}</td><td><button class="btn ghost sm" data-act="del-week" data-id="${w.id}">Delete</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="panel empty">Nothing logged yet. Use "Log a week" for manual entries until each source is automated.</div>`}
+      </div>`;
+  }
+
+  /* ---------- 6. Settings ---------- */
+  function viewSettings() {
+    const d = db(), s = d.settings, b = s.bonus;
+    const booked = C.booked(d);
+    return `<div class="page-head"><div><div class="eyebrow">Settings</div><h1>Targets, plan and data</h1></div><button class="btn" data-act="save-settings">Save settings →</button></div>
+      <div class="grid g2">
+        <div class="panel"><div class="eyebrow">Goal</div><div class="form">
+          <label class="f">Goal year<input id="s-year" type="number" value="${s.goalYear}"></label>
+          <label class="f">Revenue goal (USD)<input id="s-goal" type="number" value="${s.goal}"></label>
+          <label class="f">Stale after (days)<input id="s-stale" type="number" value="${s.staleDays}"></label>
+          <label class="f">Renewal radar (days)<input id="s-radar" type="number" value="${s.renewalRadarDays}"></label>
+        </div></div>
+        <div class="panel"><div class="eyebrow">Stages & probabilities</div><div class="form">
+          ${s.stages.map(st => `<label class="f">${st.id} · name<input data-stname="${st.id}" value="${esc(st.name)}"></label><label class="f">Probability %<input data-stprob="${st.id}" type="number" value="${Math.round(st.prob * 100)}" ${st.id >= 6 ? "disabled" : ""}></label>`).join("")}
+        </div></div>
+      </div>
+      <div class="section grid g2">
+        <div class="panel"><div class="eyebrow">Bonus plan · ${esc(b.person)}</div><div class="form">
+          <label class="f">Annual variable (USD)<input id="b-var" type="number" value="${b.annualVariable}"></label>
+          <label class="f">Retention weight %<input id="b-w" type="number" value="${Math.round(b.retention.weight * 100)}"></label>
+          <label class="f">Retention floor %<input id="b-floor" type="number" value="${Math.round(b.retention.floor * 100)}"></label>
+          <label class="f">Retention cap %<input id="b-cap" type="number" value="${Math.round(b.retention.cap * 100)}"></label>
+          <label class="f">New business basis<select id="b-basis">${opts([{ v: "signed", l: "Contract value signed" }, { v: "revenue", l: s.goalYear + " revenue" }], b.newBusiness.basis)}</select></label>
+          <label class="f">Credit to<select id="b-credit">${opts([{ v: "all", l: "All sourcers" }, ...s.sourcers.map(x => ({ v: x, l: x + " only" }))], b.newBusiness.creditSourcer)}</select></label>
+          ${b.newBusiness.slabs.map((sl, i) => `<label class="f">Slab ${i + 1} from – to (USD)<input data-slab="${i}" value="${sl.from}–${sl.to == null ? "" : sl.to}"></label><label class="f">Slab ${i + 1} rate %<input data-slabrate="${i}" type="number" step="0.5" value="${sl.rate * 100}"></label>`).join("")}
+        </div></div>
+        <div class="panel"><div class="eyebrow">Lists</div><div class="form">
+          <label class="f full">Channels (comma separated)<input id="l-ch" value="${esc(s.channels.join(", "))}"></label>
+          <label class="f full">Sourcers<input id="l-so" value="${esc(s.sourcers.join(", "))}"></label>
+          <label class="f full">Loss reasons<input id="l-lr" value="${esc(s.lossReasons.join(", "))}"></label>
+        </div></div>
+      </div>
+      <div class="section grid g2">
+        <div class="panel accent"><div class="eyebrow">FP&A link · ${S.fpaLive ? "live" : "snapshot"}</div>
+          <p style="margin:0 0 8px">Booked ${s.goalYear}: <b class="teal num">${f(booked.fpa)}</b> from ${d.fpa.rows.length} FP&A rows · ${S.fpaLive ? "read live " : "synced "}${fdate(d.fpa.syncedAt)}</p>
+          <p class="note">${S.fpaLive ? "Read straight from the FP&A AR pipeline (invoice month in " + s.goalYear + ", USD) every time the CRM loads." : esc(d.fpa.source || "") + (S.fpaError ? " · live read failed: " + esc(S.fpaError) : "")} Won deals count as "won, not yet in FP&A" until you tick "In FP&A" on the deal, so revenue is never counted twice.</p>
+          ${S.mode === "cloud" ? `<button class="btn ghost sm" data-act="fpa-refresh">Refresh from FP&A</button>` : ""}
+          ${(() => { const um = {}; d.fpa.rows.filter(r => !r.accountId).forEach(r => um[r.client] = (um[r.client] || 0) + r.amount); const ks = Object.keys(um); return ks.length ? `<div class="eyebrow" style="margin-top:14px">FP&A clients not matched to an account (still counted in booked)</div>${ks.map(k => `<div class="list-row"><div><b>${esc(k)}</b><div class="note">${f(um[k])}</div></div><div style="display:flex;gap:6px" class="need-admin"><select style="width:200px">${opts(d.accounts.map(a => ({ v: a.id, l: a.name })), "", "Map to account…")}</select><button class="btn ghost sm" data-act="map-fpa" data-client="${esc(k)}">Map</button></div></div>`).join("")}` : ""; })()}
+          ${S.mode === "local" ? `<textarea id="fpa-json" style="margin-top:10px" placeholder='[{"accountId":"a-smartfog","month":"2027-02","amount":10000}]'></textarea><div style="margin-top:8px"><button class="btn ghost sm" data-act="fpa-import">Replace FP&A snapshot</button></div>` : ""}
+        </div>
+        <div class="panel"><div class="eyebrow">Data</div>
+          <p class="note">Storage: <b>${esc(S.backend.name)}</b>. ${S.mode === "cloud" ? "Everyone with a CRM role sees the same data. Signed in as " + esc(S.email) + " (" + esc(S.role) + "). Last saved by " + esc(S.lastBy || "—") + "." : "Data stays in this browser. Configure Supabase in js/config.js to share it."}</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" data-act="export-json">Export JSON</button><label class="btn ghost sm need-admin" style="cursor:pointer">Import JSON<input type="file" id="imp" accept=".json" style="display:none"></label><button class="btn danger sm need-admin" data-act="reset">Reset to blank</button></div>
+        </div>
+      </div>
+      <div class="section"><div class="eyebrow">Audit trail · last 50 changes</div>
+        ${d.audit.length ? `<div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead><tbody>${d.audit.slice(0, 50).map(x => `<tr><td class="num">${new Date(x.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</td><td>${esc(x.by)}</td><td>${esc(x.entity)} · ${esc(x.action)}</td><td class="note">${esc(x.detail)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="panel empty">No changes yet.</div>`}
+      </div>`;
+  }
+
+  /* In-page replacements for alert/confirm (blocked in sandboxed frames). */
+  function say(msg) { const m = document.querySelector(".modal .merr"); if (m) { m.textContent = msg; m.style.display = "block"; } else toast(msg); }
+  function ask(msg, yes) {
+    const bg = document.createElement("div"); bg.className = "modal-bg";
+    bg.innerHTML = `<div class="modal" style="max-width:440px"><h3>${esc(msg)}</h3><div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn ghost" data-x="no">Cancel</button><button class="btn danger" data-x="yes">Confirm</button></div></div></div>`;
+    document.body.appendChild(bg); $("[data-x=no]", bg).onclick = () => bg.remove(); $("[data-x=yes]", bg).onclick = () => { bg.remove(); yes(); };
+  }
+  function showText(title, text) {
+    const bg = document.createElement("div"); bg.className = "modal-bg";
+    bg.innerHTML = `<div class="modal"><div class="eyebrow">Export</div><h2>${esc(title)}</h2><textarea style="min-height:320px;font-size:12px" readonly>${esc(text)}</textarea><div class="modal-foot"><span class="note">Copy, then paste into a file or sheet.</span><div style="display:flex;gap:8px"><button class="btn ghost" data-x="close">Close</button><button class="btn" data-x="copy">Copy →</button></div></div></div>`;
+    document.body.appendChild(bg); $("[data-x=close]", bg).onclick = () => bg.remove();
+    $("[data-x=copy]", bg).onclick = () => { const ta = $("textarea", bg); ta.select(); (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("Copied"), () => { try { document.execCommand("copy"); toast("Copied"); } catch (e) { toast("Select all and copy"); } }); };
+  }
+
+  /* ---------- modals ---------- */
+  function modal(title, body, onSave, onDelete) {
+    const bg = document.createElement("div"); bg.className = "modal-bg";
+    bg.innerHTML = `<div class="modal"><div class="eyebrow">${esc(title.eyebrow || "")}</div><h2>${esc(title.h || title)}</h2>${body}<div class="merr warnbox" style="display:none;margin-top:14px"></div><div class="modal-foot"><div>${onDelete && S.canEdit() ? `<button class="btn danger" data-m="del">Delete</button>` : ""}</div><div style="display:flex;gap:8px"><button class="btn ghost" data-m="cancel">Cancel</button>${S.canEdit() ? `<button class="btn" data-m="save">Save →</button>` : `<span class="note" style="align-self:center">View only</span>`}</div></div></div>`;
+    document.body.appendChild(bg);
+    const close = () => bg.remove();
+    bg.addEventListener("click", e => { if (e.target === bg) close(); });
+    $("[data-m=cancel]", bg).onclick = close;
+    if ($("[data-m=save]", bg)) $("[data-m=save]", bg).onclick = () => { if (onSave(bg) !== false) { close(); render(); } };
+    if (onDelete && $("[data-m=del]", bg)) $("[data-m=del]", bg).onclick = () => ask("Delete this record?", () => { onDelete(); close(); render(); });
+    const first = $("input,select", bg); first && first.focus();
+    return bg;
+  }
+  const val = (bg, id) => { const el = $("#" + id, bg); return el ? (el.type === "checkbox" ? el.checked : el.value.trim()) : ""; };
+
+  function dealForm(deal, presetAccount) {
+    const d = db(), s = d.settings, isNew = !deal;
+    deal = deal || { id: S.uid("d"), accountId: presetAccount || "", name: "", type: "New", channel: "", sourcer: S.user, owner: S.user, stage: 1, mrr: 0, oneTime: 0, termMonths: 12, startDate: "", closeDate: "", nextStep: "", nextStepDate: "", inFpa: false, notes: "" };
+    const acctOpts = d.accounts.slice().sort((a, b) => a.name.localeCompare(b.name)).map(a => ({ v: a.id, l: a.name }));
+    const body = `<div class="form">
+      <label class="f">Account<select id="m-acct">${opts(acctOpts, deal.accountId, "Select…")}<option value="__new">+ New account…</option></select></label>
+      <label class="f">New account name<input id="m-newacct" placeholder="Only if creating a new account"></label>
+      <label class="f full">Deal name<input id="m-name" value="${esc(deal.name)}" placeholder="e.g. Smart Fog — 2027 renewal"></label>
+      <label class="f">Type<select id="m-type">${opts(s.dealTypes, deal.type)}</select></label>
+      <label class="f">Stage<select id="m-stage">${opts(s.stages.map(x => ({ v: x.id, l: x.id + " · " + x.name + " (" + Math.round(x.prob * 100) + "%)" })), deal.stage)}</select></label>
+      <label class="f">Channel (lead source)<select id="m-channel">${opts(s.channels, deal.channel, "Select…")}</select></label>
+      <label class="f">Sourcer<select id="m-sourcer">${opts(s.sourcers, deal.sourcer)}</select></label>
+      <label class="f">Monthly value (USD)<input id="m-mrr" type="number" value="${deal.mrr || 0}"></label>
+      <label class="f">One-time fee (USD)<input id="m-one" type="number" value="${deal.oneTime || 0}"></label>
+      <label class="f">Term (months)<input id="m-term" type="number" min="1" value="${deal.termMonths || 1}"></label>
+      <label class="f">Revenue start date<input id="m-start" type="date" value="${deal.startDate || ""}"></label>
+      <label class="f">Expected close<input id="m-close" type="date" value="${deal.closeDate || ""}"></label>
+      <label class="f">Owner<select id="m-owner">${opts(s.sourcers, deal.owner)}</select></label>
+      <label class="f full">Next step<input id="m-next" value="${esc(deal.nextStep || "")}"></label>
+      <label class="f">Next step date<input id="m-nextd" type="date" value="${deal.nextStepDate || ""}"></label>
+      <label class="f">Loss reason (if lost)<select id="m-loss">${opts(s.lossReasons, deal.lossReason, "—")}</select></label>
+      <label class="f full" style="flex-direction:row;align-items:center;gap:8px"><input id="m-fpa" type="checkbox" ${deal.inFpa ? "checked" : ""}> Already in FP&A (avoids double counting once won)</label>
+      <label class="f full">Notes<textarea id="m-notes">${esc(deal.notes || "")}</textarea></label>
+      <div class="full panel tight" id="m-preview"></div>
+    </div>`;
+    const bg = modal({ eyebrow: isNew ? "New deal" : "Edit deal", h: isNew ? "Add deal" : deal.name }, body, (bg) => {
+      let accountId = val(bg, "m-acct");
+      if (accountId === "__new" || (!accountId && val(bg, "m-newacct"))) {
+        const nm = val(bg, "m-newacct"); if (!nm) { say("Enter the new account name."); return false; }
+        const a = { id: S.uid("a"), name: nm, entity: "BH", status: val(bg, "m-type") === "New" ? "Prospect" : "Active", icp: false, industry: "", mrr: 0, contractEnd: "", owner: val(bg, "m-owner"), website: "", notes: "" };
+        S.upsert("accounts", a); accountId = a.id;
+      }
+      if (!accountId) { say("Pick an account."); return false; }
+      const stage = Number(val(bg, "m-stage"));
+      if (stage === 7 && !val(bg, "m-loss")) { say("Lost deals need a loss reason."); return false; }
+      const rec = { ...deal, accountId, name: val(bg, "m-name") || (acct(accountId).name + " — " + val(bg, "m-type")), type: val(bg, "m-type"), stage, channel: val(bg, "m-channel"), sourcer: val(bg, "m-sourcer"), owner: val(bg, "m-owner"),
+        mrr: +val(bg, "m-mrr") || 0, oneTime: +val(bg, "m-one") || 0, termMonths: Math.max(1, +val(bg, "m-term") || 1), startDate: val(bg, "m-start"), closeDate: val(bg, "m-close"),
+        nextStep: val(bg, "m-next"), nextStepDate: val(bg, "m-nextd"), lossReason: val(bg, "m-loss"), inFpa: val(bg, "m-fpa"), notes: val(bg, "m-notes") };
+      if (stage === 6 && deal.stage !== 6) rec.wonAt = today();
+      S.upsert("deals", rec); toast("Deal saved");
+    }, isNew ? null : () => S.remove("deals", deal.id));
+    const prev = () => {
+      const tmp = { mrr: +val(bg, "m-mrr") || 0, oneTime: +val(bg, "m-one") || 0, termMonths: +val(bg, "m-term") || 1, startDate: val(bg, "m-start") };
+      const y = s.goalYear, st = C.stage(d, val(bg, "m-stage"));
+      $("#m-preview", bg).innerHTML = tmp.startDate ? `Contract value <b class="num">${f(C.tcv(tmp))}</b> · lands in ${y}: <b class="teal num">${f(C.inYear(tmp, y))}</b> · weighted at ${C.pct(st.prob)}: <b class="num">${f(C.inYear(tmp, y) * st.prob)}</b>` : `<span class="note">Set a revenue start date to see how much lands in ${y}.</span>`;
+    };
+    $$("input,select", bg).forEach(el => el.addEventListener("input", prev)); prev();
+  }
+
+  function accountForm(a) {
+    const isNew = !a;
+    a = a || { id: S.uid("a"), name: "", entity: "BH", status: "Prospect", icp: false, industry: "", mrr: 0, contractEnd: "", owner: S.user, website: "", fpaClient: "", notes: "" };
+    modal({ eyebrow: isNew ? "New account" : "Edit account", h: isNew ? "Add account" : a.name }, `<div class="form">
+      <label class="f full">Name<input id="m-name" value="${esc(a.name)}"></label>
+      <label class="f">Status<select id="m-status">${opts(["Active", "Prospect", "Churned"], a.status)}</select></label>
+      <label class="f">Entity<select id="m-entity">${opts([{ v: "BH", l: "Braveheart (BH)" }, { v: "BC", l: "Bravecore (BC)" }], a.entity)}</select></label>
+      <label class="f">Current MRR (USD)<input id="m-mrr" type="number" value="${a.mrr || 0}"></label>
+      <label class="f">Contract end<input id="m-end" type="date" value="${a.contractEnd || ""}"></label>
+      <label class="f">Industry<input id="m-ind" value="${esc(a.industry || "")}"></label>
+      <label class="f">Owner<select id="m-owner">${opts(db().settings.sourcers, a.owner)}</select></label>
+      <label class="f">Website<input id="m-web" value="${esc(a.website || "")}"></label>
+      <label class="f">Name in FP&A / Xero<input id="m-fpa" value="${esc(a.fpaClient || "")}" placeholder="e.g. Knoqly LLC"></label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px"><input id="m-icp" type="checkbox" ${a.icp ? "checked" : ""}> ICP fit</label>
+      <label class="f full">Notes<textarea id="m-notes">${esc(a.notes || "")}</textarea></label></div>`,
+      (bg) => { const nm = val(bg, "m-name"); if (!nm) { say("Name required"); return false; }
+        S.upsert("accounts", { ...a, name: nm, status: val(bg, "m-status"), entity: val(bg, "m-entity"), mrr: +val(bg, "m-mrr") || 0, contractEnd: val(bg, "m-end"), industry: val(bg, "m-ind"), owner: val(bg, "m-owner"), website: val(bg, "m-web"), fpaClient: val(bg, "m-fpa"), icp: val(bg, "m-icp"), notes: val(bg, "m-notes") }); toast("Account saved"); },
+      isNew ? null : () => { if (db().deals.some(x => x.accountId === a.id)) { say("Delete or move this account's deals first."); return; } S.remove("accounts", a.id); location.hash = "#accounts"; });
+  }
+
+  function contactForm(c, accountId) {
+    const isNew = !c; c = c || { id: S.uid("c"), accountId, name: "", role: "", email: "", decisionMaker: false };
+    modal(isNew ? "Add contact" : "Edit contact", `<div class="form"><label class="f">Name<input id="m-name" value="${esc(c.name)}"></label><label class="f">Role<input id="m-role" value="${esc(c.role)}"></label><label class="f">Email<input id="m-email" value="${esc(c.email)}"></label><label class="f" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px"><input id="m-dm" type="checkbox" ${c.decisionMaker ? "checked" : ""}> Decision maker</label></div>`,
+      (bg) => { if (!val(bg, "m-name")) return false; S.upsert("contacts", { ...c, name: val(bg, "m-name"), role: val(bg, "m-role"), email: val(bg, "m-email"), decisionMaker: val(bg, "m-dm") }); },
+      isNew ? null : () => S.remove("contacts", c.id));
+  }
+
+  function activityForm(accountId) {
+    const deals = db().deals.filter(x => x.accountId === accountId);
+    modal("Log activity", `<div class="form"><label class="f">Type<select id="m-type">${opts(["Call", "Email", "Meeting", "Note", "Proposal"], "Call")}</select></label><label class="f">Date<input id="m-date" type="date" value="${today()}"></label><label class="f full">Deal (optional)<select id="m-deal">${opts(deals.map(x => ({ v: x.id, l: x.name })), "", "—")}</select></label><label class="f full">Note<textarea id="m-note"></textarea></label></div>`,
+      (bg) => { if (!val(bg, "m-note")) return false; S.upsert("activities", { id: S.uid("act"), accountId, dealId: val(bg, "m-deal"), type: val(bg, "m-type"), date: val(bg, "m-date"), by: S.user, note: val(bg, "m-note") }, "Activity · " + acct(accountId).name); });
+  }
+
+  function weekForm() {
+    const ch = db().inputs.channels;
+    const bg = modal("Log a week", `<div class="form"><label class="f">Week of (Monday)<input id="m-week" type="date" value="${today()}"></label><label class="f">Channel<select id="m-ch">${opts(ch.map(c => ({ v: c.key, l: c.name })), ch[0].key)}</select></label><div id="m-metrics" class="full form" style="grid-template-columns:repeat(4,1fr)"></div></div>`,
+      (bg) => { const values = [0, 1, 2, 3].map(i => { const e = $("#m-v" + i, bg); return e ? e.value : ""; }); if (!S.setPath("inputs.weeks", [...db().inputs.weeks, { id: S.uid("w"), weekOf: val(bg, "m-week"), channel: val(bg, "m-ch"), values, by: S.user }], "Week of " + val(bg, "m-week") + " logged")) return false; });
+    const draw = () => { const c = ch.find(x => x.key === val(bg, "m-ch")); $("#m-metrics", bg).innerHTML = c.metrics.map((m, i) => `<label class="f">${esc(m)}<input id="m-v${i}" type="number"></label>`).join(""); };
+    $("#m-ch", bg).addEventListener("change", draw); draw();
+  }
+
+  /* ---------- bindings ---------- */
+  const bind = {
+    command() { bindRows(); },
+    pipeline() {
+      bindRows();
+      const p = ui.pipeFilter, rer = () => { $("#pipe-body").innerHTML = ui.pipeView === "table" ? pipelineTable(filteredDeals()) : board(); bindRows(); bindBoard(); };
+      $("#pq").addEventListener("input", e => { p.q = e.target.value; rer(); });
+      [["pstatus", "status"], ["ptype", "type"], ["pchannel", "channel"], ["psourcer", "sourcer"]].forEach(([id, k]) => $("#" + id).addEventListener("change", e => { p[k] = e.target.value; rer(); }));
+      $$("[data-view]").forEach(b => b.onclick = () => { ui.pipeView = b.dataset.view; render(); });
+      bindBoard();
+    },
+    accounts() { $$("[data-account]").forEach(r => r.onclick = () => location.hash = "#account-" + r.dataset.account); const q = $("#aq"); q.addEventListener("input", e => { ui.acctQ = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#aq"); n.focus(); n.setSelectionRange(pos, pos); }); },
+    account() { bindRows(); },
+    scorecard() {}, inputs() {},
+    setup() {
+      const imp = $("#imp"); imp && imp.addEventListener("change", e => { const file = e.target.files[0]; if (!file) return; file.text().then(t => { try { S.import(t); toast("Imported"); render(); } catch (err) { say(err.message); } }); });
+    }
+  };
+  function bindRows() {
+    $$("[data-deal]").forEach(r => { if (r.classList.contains("card")) return; r.onclick = () => dealForm(db().deals.find(x => x.id === r.dataset.deal)); });
+    $$("th[data-sort]").forEach(th => th.onclick = (e) => { e.stopPropagation(); const k = th.dataset.sort; ui.sort = { key: k, dir: ui.sort.key === k ? -ui.sort.dir : -1 }; render(); });
+  }
+  function bindBoard() {
+    $$(".card").forEach(c => {
+      c.addEventListener("dragstart", e => e.dataTransfer.setData("text/plain", c.dataset.deal));
+      c.addEventListener("click", () => dealForm(db().deals.find(x => x.id === c.dataset.deal)));
+    });
+    $$(".col").forEach(col => {
+      col.addEventListener("dragover", e => { e.preventDefault(); col.classList.add("drop"); });
+      col.addEventListener("dragleave", () => col.classList.remove("drop"));
+      col.addEventListener("drop", e => {
+        e.preventDefault(); col.classList.remove("drop");
+        const dl = db().deals.find(x => x.id === e.dataTransfer.getData("text/plain")); const st = Number(col.dataset.stage);
+        if (!dl || dl.stage === st) return;
+        if (st === 7) { dealForm({ ...dl, stage: 7 }); return; }
+        const rec = { ...dl, stage: st }; if (st === 6) rec.wonAt = today();
+        S.upsert("deals", rec); toast(`Moved to ${C.stage(db(), st).name}`); render();
+      });
+    });
+  }
+
+  /* global actions */
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-act]"); if (!t) return;
+    const a = t.dataset.act, d = db();
+    if (a === "new-deal") dealForm(null, t.dataset.account);
+    if (a === "new-account") accountForm();
+    if (a === "edit-account") accountForm(d.accounts.find(x => x.id === t.dataset.id));
+    if (a === "new-contact") contactForm(null, t.dataset.account);
+    if (a === "edit-contact") contactForm(d.contacts.find(x => x.id === t.dataset.id));
+    if (a === "new-activity") activityForm(t.dataset.account);
+    if (a === "new-week") weekForm();
+    if (a === "del-week") { S.setPath("inputs.weeks", d.inputs.weeks.filter(w => w.id !== t.dataset.id), "Week entry deleted"); render(); }
+    if (a === "export-json") download("indexed-crm-" + today() + ".json", S.export(), "application/json");
+    if (a === "export-csv") exportCsv();
+    if (a === "reset" || a === "seed") ask(a === "seed" ? "Start the shared CRM from a blank template?" : "Reset everything to a blank template? Export first if you need a backup.", () => { S.reset(); render(); toast("Template loaded"); });
+    if (a === "fpa-refresh") { S.refreshFpa().then(() => toast(S.fpaLive ? "FP&A refreshed" : "FP&A refresh failed")); }
+    if (a === "map-fpa") { const sel = t.parentElement.querySelector("select"); const ac = d.accounts.find(x => x.id === sel.value); if (!ac) return; S.upsert("accounts", { ...ac, fpaClient: t.dataset.client }); S.refreshFpa(); }
+    if (a === "sign-out") S.signOut();
+    if (a === "fpa-import") { try { const rows = JSON.parse($("#fpa-json").value); if (!Array.isArray(rows)) throw new Error("Expected an array"); S.setPath("fpa", { syncedAt: today(), source: "Pasted snapshot", rows }, rows.length + " FP&A rows pasted", true); render(); toast("FP&A snapshot replaced"); } catch (err) { say("Invalid JSON: " + err.message); } }
+    if (a === "save-settings") saveSettings();
+  });
+
+  function saveSettings() {
+    if (!S.isAdmin()) { toast("Only admins can change settings"); return; }
+    const s = JSON.parse(JSON.stringify(db().settings)), b = s.bonus, n = (id) => Number($("#" + id).value);
+    s.goalYear = n("s-year"); s.goal = n("s-goal"); s.staleDays = n("s-stale"); s.renewalRadarDays = n("s-radar");
+    s.stages.forEach(st => { st.name = $(`[data-stname="${st.id}"]`).value; if (st.id < 6) st.prob = Number($(`[data-stprob="${st.id}"]`).value) / 100; });
+    b.annualVariable = n("b-var"); b.retention.weight = n("b-w") / 100; b.retention.floor = n("b-floor") / 100; b.retention.cap = n("b-cap") / 100;
+    b.newBusiness.basis = $("#b-basis").value; b.newBusiness.creditSourcer = $("#b-credit").value;
+    b.newBusiness.slabs = b.newBusiness.slabs.map((sl, i) => { const [fr, to] = $(`[data-slab="${i}"]`).value.split(/[–-]/).map(x => x.trim()); return { from: Number(fr) || 0, to: to === "" || to == null ? null : Number(to), rate: Number($(`[data-slabrate="${i}"]`).value) / 100 }; });
+    const list = (id) => $("#" + id).value.split(",").map(x => x.trim()).filter(Boolean);
+    s.channels = list("l-ch"); s.sourcers = list("l-so"); s.lossReasons = list("l-lr");
+    const yearChanged = s.goalYear !== db().settings.goalYear;
+    S.setPath("settings", s, "Settings saved", true); toast("Settings saved"); if (yearChanged) S.refreshFpa(); render();
+  }
+  function download(name, text) { showText(name, text); }
+  function exportCsv() {
+    const y = db().settings.goalYear, cols = ["Client", "Deal", "Type", "New/Existing", "Channel", "Sourcer", "Owner", "Stage", "Probability", "MRR", "One-time", "Term", "Start", "Close", "Contract value", y + " value", "Weighted", "Next step", "Next step date"];
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = filteredDeals().map(d => { const st = C.stage(db(), d.stage), iy = C.inYear(d, y); return [acct(d.accountId).name, d.name, d.type, d.type === "New" ? "New" : "Existing", d.channel, d.sourcer, d.owner, st.name, st.prob, d.mrr, d.oneTime, d.termMonths, d.startDate, d.closeDate, C.tcv(d), iy, iy * st.prob, d.nextStep, d.nextStepDate].map(q).join(","); });
+    download("indexed-pipeline-" + today() + ".csv", [cols.map(q).join(","), ...rows].join("\n"), "text/csv");
+  }
+
+  /* boot */
+  window.CRMToast = toast;
+  function applyRole() {
+    document.body.classList.toggle("ro", !S.canEdit());
+    document.body.classList.toggle("not-admin", !S.isAdmin());
+  }
+  function syncLabel() {
+    const el = $("#sync"); if (!el) return;
+    const m = { local: ["mute", "This browser only"], synced: ["good", "Synced" + (S.statusAt ? " · " + S.statusAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "")], saving: ["warn", "Saving…"], error: ["poor", S.error || "Not saved"], empty: ["warn", "Shared CRM empty"] }[S.status] || ["mute", S.status];
+    el.innerHTML = `<span class="dot ${m[0]}"></span> ${esc(m[1])}`;
+    if (S.error && S.status !== "error") { toast(S.error); S.error = ""; }
+  }
+  function sidebarUser() {
+    const box = $("#who-box");
+    if (S.mode === "cloud") box.innerHTML = `<div>${esc(S.email)}</div><div class="dim">${esc(S.role)}</div><button class="btn ghost sm" style="margin-top:6px" data-act="sign-out">Sign out</button>`;
+    else { box.innerHTML = `Editing as<select id="who">${opts(S.db.settings.sourcers, S.user)}</select>`; $("#who").onchange = (e) => { S.setUser(e.target.value); toast("Editing as " + e.target.value); }; }
+  }
+  function start() {
+    $("#auth").style.display = "none"; $("#auth").innerHTML = ""; $(".shell").style.display = "";
+    applyRole(); sidebarUser(); syncLabel();
+    S.onStatus(syncLabel);
+    S.onChange(() => { if (!document.querySelector(".modal-bg:not(#auth)")) render(); });
+    window.addEventListener("hashchange", render);
+    render();
+  }
+  function authScreen(msg) {
+    const a = $("#auth"); $(".shell").style.display = "none"; a.style.display = "flex";
+    a.innerHTML = `<form class="modal" style="max-width:420px" id="auth-form"><div class="logo" style="padding:0 0 4px">INDEXED</div><div class="logo-sub" style="padding:0 0 20px">Revenue CRM</div>
+      <h2>Sign in</h2><p class="note" style="margin-top:-6px">Use your Indexed FP&A login.</p>
+      <div class="form" style="grid-template-columns:1fr"><label class="f">Email<input id="a-email" type="email" autocomplete="username" required></label><label class="f">Password<input id="a-pass" type="password" autocomplete="current-password" required></label></div>
+      <div class="merr warnbox" style="display:${msg ? "block" : "none"};margin-top:14px">${esc(msg || "")}</div>
+      <div class="modal-foot"><button type="button" class="btn ghost" id="a-local">Offline demo</button><button class="btn" id="a-go">Sign in →</button></div></form>`;
+    $("#a-local").onclick = () => { S.initLocal(); start(); };
+    $("#auth-form").onsubmit = async (e) => {
+      e.preventDefault(); const btn = $("#a-go"); btn.textContent = "Signing in…"; btn.disabled = true;
+      try { await S.Auth.signIn($("#a-email").value.trim(), $("#a-pass").value); await cloudStart(); }
+      catch (err) { authScreen(err.message); }
+    };
+  }
+  async function cloudStart() {
+    const r = await S.initCloud();
+    if (r === "ok") return start();
+    if (r === "norole") return authScreen("Signed in as " + S.email + ", but you don't have CRM access yet. Ask an admin to add you to crm_roles.");
+    if (r === "setup") return authScreen("The CRM tables aren't set up in Supabase yet. An admin runs supabase/crm.sql once (see README).");
+    authScreen("Couldn't reach Supabase (" + (S.error || "network") + "). Try again, or use the offline demo.");
+  }
+  (async () => {
+    if (!S.hasCloud) { S.initLocal(); return start(); }
+    $(".shell").style.display = "none";
+    const u = await S.Auth.restore().catch(() => null);
+    if (u) await cloudStart(); else authScreen();
+  })();
+})();

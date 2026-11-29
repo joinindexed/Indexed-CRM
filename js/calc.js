@@ -1,0 +1,182 @@
+/* Indexed CRM — pure calculation layer (no DOM). Unit-testable in Node. */
+(function (root) {
+  const C = {};
+
+  const ym = (d) => d ? d.slice(0, 7) : "";
+  const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d || 1)); };
+  C.daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 86400000);
+  C.today = () => new Date().toISOString().slice(0, 10);
+
+  C.stage = (db, id) => db.settings.stages.find(s => s.id === Number(id)) || { name: "?", prob: 0 };
+  C.isOpen = (d) => d.stage !== 6 && d.stage !== 7;
+  C.isWon = (d) => d.stage === 6;
+
+  /* Monthly schedule of a deal: [{month:'YYYY-MM', amount}] */
+  C.schedule = (d) => {
+    const out = [];
+    if (!d.startDate) return out;
+    const s = parse(d.startDate);
+    const term = Math.max(1, Number(d.termMonths) || 1);
+    for (let i = 0; i < term; i++) {
+      const dt = new Date(Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + i, 1));
+      const m = dt.toISOString().slice(0, 7);
+      out.push({ month: m, amount: (Number(d.mrr) || 0) + (i === 0 ? (Number(d.oneTime) || 0) : 0) });
+    }
+    return out;
+  };
+
+  /* Revenue a deal contributes inside a calendar year. */
+  C.inYear = (d, year) => C.schedule(d).filter(r => r.month.startsWith(String(year))).reduce((a, r) => a + r.amount, 0);
+  /* Total contract value. */
+  C.tcv = (d) => (Number(d.mrr) || 0) * Math.max(1, Number(d.termMonths) || 1) + (Number(d.oneTime) || 0);
+
+  C.forecastCat = (d) => {
+    if (d.forecastOverride) return d.forecastOverride;
+    if (d.stage === 6) return "Closed";
+    if (d.stage === 7) return "Lost";
+    if (d.stage >= 5) return "Commit";
+    if (d.stage === 4) return "Best case";
+    return "Pipeline";
+  };
+
+  C.booked = (db) => {
+    const y = String(db.settings.goalYear);
+    const fpa = db.fpa.rows.filter(r => r.month.startsWith(y)).reduce((a, r) => a + r.amount, 0);
+    const wonPending = db.deals.filter(d => C.isWon(d) && !d.inFpa).reduce((a, d) => a + C.inYear(d, y), 0);
+    return { fpa, wonPending, total: fpa + wonPending };
+  };
+
+  C.byAccountBooked = (db) => {
+    const y = String(db.settings.goalYear), m = {};
+    db.fpa.rows.filter(r => r.month.startsWith(y)).forEach(r => { m[r.accountId] = (m[r.accountId] || 0) + r.amount; });
+    return m;
+  };
+
+  /* Open pipeline split into Anjan's three streams, valued on goal-year revenue. */
+  C.pipeline = (db) => {
+    const y = db.settings.goalYear;
+    const buckets = { renewal: { raw: 0, weighted: 0, n: 0 }, expansion: { raw: 0, weighted: 0, n: 0 }, newbiz: { raw: 0, weighted: 0, n: 0 } };
+    db.deals.filter(C.isOpen).forEach(d => {
+      const v = C.inYear(d, y), p = C.stage(db, d.stage).prob;
+      const k = d.type === "Renewal" ? "renewal" : (d.type === "New" ? "newbiz" : "expansion");
+      buckets[k].raw += v; buckets[k].weighted += v * p; buckets[k].n++;
+    });
+    const raw = buckets.renewal.raw + buckets.expansion.raw + buckets.newbiz.raw;
+    const weighted = buckets.renewal.weighted + buckets.expansion.weighted + buckets.newbiz.weighted;
+    return { ...buckets, raw, weighted };
+  };
+
+  C.forecastByCat = (db) => {
+    const y = db.settings.goalYear, o = { Commit: 0, "Best case": 0, Pipeline: 0 };
+    db.deals.filter(C.isOpen).forEach(d => { const c = C.forecastCat(d); if (o[c] !== undefined) o[c] += C.inYear(d, y); });
+    return o;
+  };
+
+  C.goal = (db) => {
+    const b = C.booked(db), p = C.pipeline(db), g = db.settings.goal;
+    const gap = Math.max(0, g - b.total);
+    return {
+      goal: g, booked: b, pipeline: p, gap,
+      pct: Math.min(1, b.total / g),
+      coverageRaw: gap ? p.raw / gap : Infinity,
+      coverageWeighted: gap ? p.weighted / gap : Infinity,
+      projected: b.total + p.weighted,
+      shortfall: Math.max(0, g - b.total - p.weighted)
+    };
+  };
+
+  /* Renewal radar: active accounts whose contract ends within N days; flags if no open renewal deal. */
+  C.renewalRadar = (db, today) => {
+    today = today || C.today();
+    const N = db.settings.renewalRadarDays;
+    return db.accounts.filter(a => a.status === "Active" && a.contractEnd)
+      .map(a => {
+        const days = C.daysBetween(today, a.contractEnd);
+        const deal = db.deals.find(d => d.accountId === a.id && d.type === "Renewal" && C.isOpen(d));
+        return { account: a, days, deal };
+      })
+      .filter(r => r.days <= N)
+      .sort((x, y) => x.days - y.days);
+  };
+
+  C.staleDeals = (db, today) => {
+    today = today || C.today();
+    return db.deals.filter(C.isOpen).filter(d => {
+      if (!d.nextStep || !d.nextStepDate) return d.stage >= 2;
+      return d.nextStepDate < today;
+    });
+  };
+
+  /* Retention (net revenue retention on the opening book). */
+  C.retention = (db) => {
+    const r = db.settings.bonus.retention;
+    const opening = db.openingBook.reduce((a, x) => a + x.mrr, 0);
+    const lines = db.openingBook.map(x => {
+      const a = db.accounts.find(z => z.id === x.accountId) || { name: x.accountId, status: "?", mrr: 0 };
+      const current = a.status === "Active" ? (Number(a.mrr) || 0) : 0;
+      return { account: a, opening: x.mrr, current };
+    });
+    const current = lines.reduce((a, l) => a + l.current, 0);
+    const ratio = opening ? current / opening : 0;
+    const variable = Number(db.settings.bonus.annualVariable) || 0;
+    const factor = ratio < r.floor ? 0 : Math.min(ratio, r.cap);
+    return { opening, current, ratio, factor, lines, payout: variable * r.weight * factor, max: variable * r.weight, floor: r.floor };
+  };
+
+  /* Progressive commission. */
+  C.slabCommission = (amount, slabs) => {
+    let total = 0; const rows = [];
+    slabs.forEach(s => {
+      const top = s.to == null ? Infinity : s.to;
+      const inSlab = Math.max(0, Math.min(amount, top) - s.from);
+      rows.push({ ...s, inSlab, commission: inSlab * s.rate });
+      total += inSlab * s.rate;
+    });
+    return { total, rows };
+  };
+
+  C.newBusiness = (db) => {
+    const nb = db.settings.bonus.newBusiness, y = String(db.settings.goalYear);
+    const credit = (d) => nb.creditSourcer === "all" || d.sourcer === nb.creditSourcer;
+    const eligible = (d) => d.type !== "Renewal" && credit(d);
+    const value = (d) => nb.basis === "signed" ? C.tcv(d) : C.inYear(d, y);
+    // Plan window: from the plan start (1 Dec 2026) to the end of the goal year.
+    const from = db.settings.bonus.retention.openingDate || (y + "-01-01"), to = y + "-12-31";
+    const won = db.deals.filter(d => { const w = d.wonAt || d.closeDate || ""; return C.isWon(d) && eligible(d) && w >= from && w <= to; });
+    const signed = won.reduce((a, d) => a + value(d), 0);
+    const open = db.deals.filter(d => C.isOpen(d) && eligible(d));
+    const weightedOpen = open.reduce((a, d) => a + value(d) * C.stage(db, d.stage).prob, 0);
+    return { signed, won, weightedOpen, actual: C.slabCommission(signed, nb.slabs), onTrack: C.slabCommission(signed + weightedOpen, nb.slabs) };
+  };
+
+  C.sourceMix = (db) => {
+    const y = db.settings.goalYear, m = {};
+    db.deals.filter(d => d.stage !== 7).forEach(d => {
+      const k = d.channel || "Unknown";
+      m[k] = m[k] || { open: 0, won: 0, n: 0 };
+      if (C.isWon(d)) m[k].won += C.inYear(d, y); else m[k].open += C.inYear(d, y);
+      m[k].n++;
+    });
+    return m;
+  };
+
+  C.winRate = (db) => {
+    const closed = db.deals.filter(d => d.stage === 6 || d.stage === 7);
+    const won = closed.filter(C.isWon).length;
+    return { closed: closed.length, won, rate: closed.length ? won / closed.length : null };
+  };
+
+  C.fmt = (n, opts) => {
+    if (n == null || isNaN(n)) return "—";
+    const abs = Math.abs(n);
+    if (opts && opts.compact) {
+      if (abs >= 1e6) return "$" + (n / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M";
+      if (abs >= 1e3) return "$" + (n / 1e3).toFixed(abs >= 1e5 ? 0 : 1).replace(/\.0$/, "") + "K";
+    }
+    return (n < 0 ? "-$" : "$") + Math.round(abs).toLocaleString("en-US");
+  };
+  C.pct = (x, dp) => x == null || !isFinite(x) ? "—" : (x * 100).toFixed(dp == null ? 0 : dp) + "%";
+
+  root.CRM = C;
+  if (typeof module !== "undefined") module.exports = C;
+})(typeof window !== "undefined" ? window : globalThis);
