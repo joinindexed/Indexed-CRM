@@ -229,7 +229,8 @@
       const before = this.db[coll].find(r => r.id === rec.id);
       this._do({ kind: "upsert", coll, rec: clone(rec) });
       if (before) {
-        const changes = Object.keys(rec).filter(k => JSON.stringify(before[k]) !== JSON.stringify(rec[k])).map(k => `${k}: ${before[k] ?? "—"} → ${rec[k] ?? "—"}`);
+        const show = (v) => Array.isArray(v) ? v.length + " item(s)" : (v && typeof v === "object") ? "…" : (v ?? "—");
+        const changes = Object.keys(rec).filter(k => JSON.stringify(before[k]) !== JSON.stringify(rec[k])).map(k => `${k}: ${show(before[k])} → ${show(rec[k])}`);
         if (changes.length) this.log(coll, rec.id, "update", (label || rec.name || rec.id) + " · " + changes.join("; "));
       } else this.log(coll, rec.id, "create", label || rec.name || rec.id);
       return true;

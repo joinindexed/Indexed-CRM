@@ -6,7 +6,9 @@ One JSON document (`db`). Each collection maps 1:1 to a table when the shared ba
 `goalYear`, `goal`, `stages[{id,name,prob}]`, `dealTypes`, `channels`, `sourcers`, `lossReasons`, `staleDays`, `renewalRadarDays`, `bonus{person, annualVariable, retention{weight,floor,cap,openingDate}, newBusiness{basis,creditSourcer,slabs[{from,to,rate}]}}`
 
 ## accounts
-`id, name, entity (BH|BC), status (Active|Prospect|Churned), icp, industry, mrr, contractEnd, owner, website, notes`
+`id, name, entity (BH|BC), status (Active|Prospect|Churned), icp, industry, mrr, contractEnd, owner, website, fpaClient, notes, contracts[]`
+
+`contracts[]`: `{id, title, url, entity, monthlyFee, start, end, signed, note}`. Links to the signed agreements in Drive. A contract with no end date, or an end date that hasn't passed, counts as current. The account page warns when current contracts' monthly fees don't add up to the account's MRR.
 
 `mrr` is the account's current MRR. It drives retention: a churned account counts as 0.
 
@@ -14,7 +16,7 @@ One JSON document (`db`). Each collection maps 1:1 to a table when the shared ba
 `id, accountId, name, role, email, decisionMaker`
 
 ## deals
-`id, accountId, name, type (New|Renewal|Upsell|Project), channel, sourcer, owner, stage (1–7), mrr, oneTime, termMonths, startDate, closeDate, nextStep, nextStepDate, lossReason, inFpa, wonAt, forecastOverride?, notes`
+`id, ref (Indexed-001…, shared with the Google Sheet), accountId, name, type (New|Renewal|Upsell|Project), channel, sourcer, owner, stage (1–7), mrr, oneTime, termMonths, startDate, closeDate, nextStep, nextStepDate, lossReason, inFpa, wonAt, forecastOverride?, notes`
 
 Derived values:
 - `tcv = mrr × termMonths + oneTime`

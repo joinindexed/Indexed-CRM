@@ -10,7 +10,7 @@
   const today = () => C.today();
   const fdate = (s) => s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "2-digit", timeZone: "UTC" }) : "—";
 
-  const ui = { pipeView: "table", pipeFilter: { q: "", type: "", channel: "", sourcer: "", status: "open" }, sort: { key: "inYear", dir: -1 }, acctQ: "" };
+  const ui = { pipeView: "table", pipeFilter: { q: "", type: "", channel: "", sourcer: "", status: "open" }, sort: { key: "inYear", dir: -1 }, acctQ: "", acctFilter: { status: "", icp: "", owner: "", entity: "" } };
 
   /* ---------- helpers ---------- */
   function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
@@ -181,14 +181,25 @@
 
   /* ---------- 3. Accounts ---------- */
   function viewAccounts() {
-    const d = db(), y = d.settings.goalYear, booked = C.byAccountBooked(d), q = ui.acctQ.toLowerCase();
-    const rows = d.accounts.filter(a => !q || a.name.toLowerCase().includes(q)).sort((a, b) => (b.mrr || 0) - (a.mrr || 0) || a.name.localeCompare(b.name));
+    const d = db(), y = d.settings.goalYear, booked = C.byAccountBooked(d), q = ui.acctQ.toLowerCase(), af = ui.acctFilter;
+    const statusOk = (a) => !af.status || (af.status === "paying" ? a.status === "Active" && (+a.mrr || 0) > 0 : a.status === af.status);
+    const rows = d.accounts.filter(a => (!q || a.name.toLowerCase().includes(q)) && statusOk(a) && (!af.icp || (af.icp === "yes") === !!a.icp) &&
+      (!af.owner || (a.owner || "") === af.owner) && (!af.entity || a.entity === af.entity)).sort((a, b) => (b.mrr || 0) - (a.mrr || 0) || a.name.localeCompare(b.name));
+    const owners = [...new Set([...d.settings.sourcers, ...d.accounts.map(a => a.owner).filter(Boolean)])];
+    const shownMrr = rows.filter(a => a.status === "Active").reduce((s, a) => s + (+a.mrr || 0), 0), filtered = af.status || af.icp || af.owner || af.entity || q;
     const order = { Active: 0, Prospect: 1, Churned: 2 };
     rows.sort((a, b) => order[a.status] - order[b.status]);
     const activeMrr = d.accounts.filter(a => a.status === "Active").reduce((s, a) => s + (+a.mrr || 0), 0);
     return `<div class="page-head"><div><div class="eyebrow">Accounts</div><h1>Clients and prospects</h1><p>Active MRR <b class="teal num">${f(activeMrr)}</b> across ${d.accounts.filter(a => a.status === "Active").length} clients.</p></div><button class="btn" data-act="new-account">Add account →</button></div>
-      <div class="toolbar"><input id="aq" placeholder="Search accounts" value="${esc(ui.acctQ)}"></div>
-      <div class="table-wrap"><table><thead><tr><th>Account</th><th>Status</th><th>Entity</th><th>ICP</th><th>Owner</th><th class="r">MRR</th><th class="r">Contracted ${y}</th><th>Contract end</th><th class="r">Open deals</th><th class="r">Open ${y} value</th></tr></thead><tbody>
+      <div class="toolbar"><input id="aq" placeholder="Search accounts" value="${esc(ui.acctQ)}">
+        <select id="af-status">${opts([{ v: "paying", l: "Paying customers" }, { v: "Active", l: "Active" }, { v: "Churned", l: "Churned" }, { v: "Prospect", l: "Prospects" }], af.status, "All statuses")}</select>
+        <select id="af-icp">${opts([{ v: "yes", l: "ICP" }, { v: "no", l: "Non-ICP" }], af.icp, "ICP and non-ICP")}</select>
+        <select id="af-owner">${opts(owners, af.owner, "All owners")}</select>
+        <select id="af-entity">${opts([{ v: "BH", l: "Braveheart (BH)" }, { v: "BC", l: "Bravecore (BC)" }], af.entity, "All entities")}</select>
+        ${filtered ? `<button class="btn ghost sm" data-act="acct-clear">Clear</button>` : ""}
+        <span class="spacer"></span><span class="note">${rows.length} of ${d.accounts.length} accounts${filtered ? " · active MRR shown " + f(shownMrr) : ""}</span></div>
+      ${rows.length ? "" : `<div class="panel empty">No accounts match these filters.</div>`}
+      <div class="table-wrap" style="${rows.length ? "" : "display:none"}"><table><thead><tr><th>Account</th><th>Status</th><th>Entity</th><th>ICP</th><th>Owner</th><th class="r">MRR</th><th class="r">Contracted ${y}</th><th>Contract end</th><th>Contracts</th><th class="r">Open deals</th><th class="r">Open ${y} value</th></tr></thead><tbody>
       ${rows.map(a => {
         const open = d.deals.filter(x => x.accountId === a.id && C.isOpen(x)), ov = open.reduce((s, x) => s + C.inYear(x, y), 0);
         const days = a.contractEnd ? C.daysBetween(today(), a.contractEnd) : null;
@@ -196,9 +207,52 @@
           <td><span class="tag"><span class="dot ${a.status === "Active" ? "good" : a.status === "Prospect" ? "teal" : "poor"}"></span>${a.status}</span></td><td>${a.entity}</td><td>${a.icp ? "Yes" : "—"}</td><td>${esc(a.owner || "")}</td>
           <td class="r num">${a.mrr ? f(a.mrr) : "—"}</td><td class="r num">${booked[a.id] ? f(booked[a.id]) : "—"}</td>
           <td>${fdate(a.contractEnd)}${a.status === "Active" && days != null && days <= 90 ? `<div class="note" style="color:${days < 30 ? "var(--warn)" : "var(--text-2)"}">${days < 0 ? "lapsed" : days + " days"}</div>` : ""}</td>
+          <td>${contractCell(a)}</td>
           <td class="r num">${open.length || "—"}</td><td class="r num">${ov ? f(ov) : "—"}</td></tr>`;
       }).join("")}</tbody></table></div>`;
   }
+  /* ---------- contracts ---------- */
+  const contractsOf = (a) => (a.contracts || []).slice().sort((x, y) => (y.start || "").localeCompare(x.start || ""));
+  const isCurrent = (c) => !c.end || c.end >= today();
+  function contractCell(a) {
+    const cs = contractsOf(a); if (!cs.length) return `<span class="dim">—</span>`;
+    const cur = cs.find(isCurrent) || cs[0];
+    return `<a href="${esc(cur.url)}" target="_blank" rel="noopener" data-stop="1" title="${esc(cur.title)}">Open ↗</a>${cs.length > 1 ? ` <span class="note">+${cs.length - 1}</span>` : ""}`;
+  }
+  function contractsList(a) {
+    const cs = contractsOf(a);
+    if (!cs.length) return `<div class="empty">No contract linked yet. Add the link to the signed agreement in Drive.</div>`;
+    const fee = cs.filter(isCurrent).reduce((s, c) => s + (+c.monthlyFee || 0), 0);
+    const mismatch = a.status === "Active" && fee && Math.abs(fee - (+a.mrr || 0)) > 1;
+    return `${mismatch ? `<div class="warnbox" style="margin:10px 0">Current contracts add up to ${f(fee)}/month; the account's MRR is ${f(a.mrr)}. Check which is right.</div>` : ""}
+      <div class="table-wrap" style="border:none;background:none"><table><thead><tr><th>Contract</th><th>Entity</th><th class="r">Monthly fee</th><th>Start</th><th>End</th><th>Status</th><th>Note</th><th></th></tr></thead><tbody>
+      ${cs.map(c => `<tr><td><a href="${esc(c.url)}" target="_blank" rel="noopener"><b>${esc(c.title || "Contract")}</b> ↗</a></td><td>${esc(c.entity || "—")}</td>
+        <td class="r num">${c.monthlyFee ? f(c.monthlyFee) : "—"}</td><td>${fdate(c.start)}</td><td>${fdate(c.end)}</td>
+        <td><span class="tag"><span class="dot ${isCurrent(c) ? "good" : "mute"}"></span>${isCurrent(c) ? "Current" : "Ended"}</span>${c.signed === false ? ` <span class="tag"><span class="dot warn"></span>Unsigned</span>` : ""}</td>
+        <td class="note" style="max-width:320px">${esc(c.note || "")}</td><td><button class="btn ghost sm" data-act="edit-contract" data-account="${a.id}" data-id="${c.id}">Edit</button></td></tr>`).join("")}
+      </tbody></table></div>`;
+  }
+  function contractForm(accountId, c) {
+    const a = db().accounts.find(x => x.id === accountId); if (!a) return;
+    const isNew = !c; c = c || { id: S.uid("k"), title: "", url: "", entity: a.entity || "BH", monthlyFee: a.mrr || 0, start: "", end: a.contractEnd || "", signed: true, note: "" };
+    const save = (list) => { S.upsert("accounts", { ...a, contracts: list }, a.name + " · contracts"); };
+    modal({ eyebrow: a.name, h: isNew ? "Add contract link" : "Edit contract" }, `<div class="form">
+      <label class="f full">Link (Google Drive or any URL)<input id="m-url" value="${esc(c.url)}" placeholder="https://drive.google.com/file/d/…"></label>
+      <label class="f full">Title<input id="m-title" value="${esc(c.title)}" placeholder="e.g. FY 2027 Service Agreement (signed)"></label>
+      <label class="f">Entity<select id="m-entity">${opts([{ v: "BH", l: "Braveheart (BH)" }, { v: "BC", l: "Bravecore (BC)" }], c.entity)}</select></label>
+      <label class="f">Monthly fee (USD)<input id="m-fee" type="number" value="${c.monthlyFee || 0}"></label>
+      <label class="f">Start<input id="m-start" type="date" value="${c.start || ""}"></label>
+      <label class="f">End<input id="m-end" type="date" value="${c.end || ""}"></label>
+      <label class="f full" style="flex-direction:row;align-items:center;gap:8px"><input id="m-signed" type="checkbox" ${c.signed !== false ? "checked" : ""}> Signed</label>
+      <label class="f full">Note<input id="m-note" value="${esc(c.note || "")}" placeholder="What it covers"></label></div>`,
+      (bg) => {
+        const url = val(bg, "m-url"); if (!/^https?:\/\//i.test(url)) { say("Paste the full link, starting with https://"); return false; }
+        const rec = { ...c, url, title: val(bg, "m-title") || "Contract", entity: val(bg, "m-entity"), monthlyFee: +val(bg, "m-fee") || 0, start: val(bg, "m-start"), end: val(bg, "m-end"), signed: val(bg, "m-signed"), note: val(bg, "m-note") };
+        const list = (a.contracts || []).filter(x => x.id !== c.id).concat(rec);
+        save(list); toast(isNew ? "Contract linked" : "Contract updated");
+      }, isNew ? null : () => save((a.contracts || []).filter(x => x.id !== c.id)));
+  }
+
   function viewAccount(id) {
     const d = db(), a = d.accounts.find(x => x.id === id), y = d.settings.goalYear;
     if (!a) return `<div class="empty">Account not found. <a href="#accounts">Back</a></div>`;
@@ -215,6 +269,8 @@
           ${contacts.length ? contacts.map(c => `<div class="list-row"><div><b>${esc(c.name)}</b> ${c.decisionMaker ? `<span class="tag">Decision maker</span>` : ""}<div class="note">${esc(c.role || "")} ${c.email ? "· " + esc(c.email) : ""}</div></div><button class="btn ghost sm" data-act="edit-contact" data-id="${c.id}">Edit</button></div>`).join("") : `<div class="empty">No contacts yet.</div>`}
         </div>
       </div>
+      <div class="section panel"><div style="display:flex;justify-content:space-between;align-items:center"><div class="eyebrow" style="margin:0">Contracts</div><button class="btn ghost sm" data-act="new-contract" data-account="${a.id}">Add contract link</button></div>
+        ${contractsList(a)}</div>
       <div class="section"><div class="eyebrow">Deals</div>${pipelineTable(deals)}</div>
       <div class="section grid g2">
         <div class="panel"><div style="display:flex;justify-content:space-between"><div class="eyebrow">Activity</div><button class="btn ghost sm" data-act="new-activity" data-account="${a.id}">Log activity</button></div>
@@ -529,7 +585,10 @@
       $$("[data-view]").forEach(b => b.onclick = () => { ui.pipeView = b.dataset.view; render(); });
       bindBoard();
     },
-    accounts() { $$("[data-account]").forEach(r => r.onclick = () => location.hash = "#account-" + r.dataset.account); const q = $("#aq"); q.addEventListener("input", e => { ui.acctQ = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#aq"); n.focus(); n.setSelectionRange(pos, pos); }); },
+    accounts() {
+      [["af-status", "status"], ["af-icp", "icp"], ["af-owner", "owner"], ["af-entity", "entity"]].forEach(([id, k]) => $("#" + id).addEventListener("change", e => { ui.acctFilter[k] = e.target.value; render(); }));
+      $$("[data-stop]").forEach(l => l.addEventListener("click", e => e.stopPropagation()));
+      $$("tr[data-account]").forEach(r => r.onclick = () => location.hash = "#account-" + r.dataset.account); const q = $("#aq"); q.addEventListener("input", e => { ui.acctQ = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#aq"); n.focus(); n.setSelectionRange(pos, pos); }); },
     account() { bindRows(); },
     scorecard() {}, inputs() {},
     setup() {
@@ -580,6 +639,9 @@
     if (a === "sign-out") S.signOut();
     if (a === "fpa-import") { try { const rows = JSON.parse($("#fpa-json").value); if (!Array.isArray(rows)) throw new Error("Expected an array"); S.setPath("fpa", { syncedAt: today(), source: "Pasted snapshot", rows }, rows.length + " FP&A rows pasted", true); render(); toast("FP&A snapshot replaced"); } catch (err) { say("Invalid JSON: " + err.message); } }
     if (a === "save-settings") saveSettings();
+    if (a === "acct-clear") { ui.acctFilter = { status: "", icp: "", owner: "", entity: "" }; ui.acctQ = ""; render(); }
+    if (a === "new-contract") contractForm(t.dataset.account);
+    if (a === "edit-contract") { const ac = d.accounts.find(x => x.id === t.dataset.account); contractForm(t.dataset.account, ((ac && ac.contracts) || []).find(x => x.id === t.dataset.id)); }
     if (a === "sort-dir") { ui.sort = { key: ui.sort.key, dir: -ui.sort.dir }; render(); }
     if (a === "team-add") teamAdd();
     if (a === "team-reset") ask(`Give ${t.dataset.email} a new temporary password? Their current one stops working.`, async () => {
