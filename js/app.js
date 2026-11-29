@@ -55,31 +55,31 @@
     const nb = C.newBusiness(d), ret = C.retention(d);
     const covCls = g.coverageWeighted >= 1 ? "good" : g.coverageWeighted >= 0.6 ? "warn" : "poor";
     return `
-    <div class="page-head"><div><div class="eyebrow">Command Centre</div><h1>${y} revenue goal</h1><p>Booked comes from FP&A (synced ${fdate(d.fpa.syncedAt)}). Pipeline is valued on ${y} revenue only.</p></div>
+    <div class="page-head"><div><div class="eyebrow">Command Centre</div><h1>${y} revenue goal</h1><p>Contracted = FP&A revenue scheduled in ${y} by service month (copied ${fdate(d.fpa.syncedAt)}). Pipeline is valued on ${y} revenue only.</p></div>
       <div><button class="btn" data-act="new-deal">Add deal →</button></div></div>
 
     ${S.needsSeed ? `<div class="warnbox" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span>The shared CRM is empty. ${S.isAdmin() ? "Import the starting-data file in Settings, or start from a blank template." : "An admin needs to load the starting data."}</span>${S.isAdmin() ? `<span style="display:flex;gap:8px"><a class="btn ghost sm" href="#setup">Import in Settings →</a><button class="btn sm" data-act="seed">Start blank</button></span>` : ""}</div>` : ""}
     <div class="panel accent goal">
       <div class="goal-top">
-        <div><div class="eyebrow">Booked ${y} revenue</div><div class="goal-num num"><span class="teal">${fk(g.booked.total)}</span> <span class="of">/ ${fk(g.goal)}</span></div></div>
+        <div><div class="eyebrow">Contracted ${y} revenue</div><div class="goal-num num"><span class="teal">${fk(g.booked.total)}</span> <span class="of">/ ${fk(g.goal)}</span></div></div>
         <div style="text-align:right"><div class="eyebrow">To go</div><div class="goal-num num" style="font-size:40px">${fk(g.gap)}</div></div>
       </div>
       <div class="bar"><span class="b-weighted" style="left:${bBooked + bPend}%;width:${Math.min(bW, 100 - bBooked - bPend)}%"></span><span class="b-booked" style="width:${bBooked}%"></span><span class="b-pending" style="left:${bBooked}%;width:${bPend}%"></span></div>
-      <div class="legend"><span><i style="background:var(--teal)"></i>Booked in FP&A ${f(g.booked.fpa)}</span><span><i style="background:var(--teal);opacity:.55"></i>Won, not yet in FP&A ${f(g.booked.wonPending)}</span><span><i style="background:rgba(87,215,226,0.28)"></i>Weighted pipeline ${f(g.pipeline.weighted)}</span><span class="spacer"></span><span>${C.pct(g.pct)} of goal</span></div>
+      <div class="legend"><span><i style="background:var(--teal)"></i>Contracted in FP&A ${f(g.booked.fpa)}</span><span><i style="background:var(--teal);opacity:.55"></i>Won, not yet in FP&A ${f(g.booked.wonPending)}</span><span><i style="background:rgba(87,215,226,0.28)"></i>Weighted pipeline ${f(g.pipeline.weighted)}</span><span class="spacer"></span><span>${C.pct(g.pct)} of goal</span></div>
     </div>
 
     <div class="section"><div class="eyebrow">The numbers Anjan watches</div>
       <div class="grid g4">
-        ${stat("1 · Booked", f(g.booked.total), `${C.pct(g.pct)} of ${fk(g.goal)}`, true)}
+        ${stat("1 · Contracted", f(g.booked.total), `${C.pct(g.pct)} of ${fk(g.goal)}`, true)}
         ${stat("2 · Renewal value of book", f(g.pipeline.renewal.raw), `${g.pipeline.renewal.n} open renewals · weighted ${fk(g.pipeline.renewal.weighted)}`)}
         ${stat("3 · Upsell / projects", f(g.pipeline.expansion.raw), `${g.pipeline.expansion.n} open · weighted ${fk(g.pipeline.expansion.weighted)}`)}
         ${stat("New business pipeline", f(g.pipeline.newbiz.raw), `${g.pipeline.newbiz.n} open · weighted ${fk(g.pipeline.newbiz.weighted)}`)}
       </div></div>
 
     <div class="section grid g4">
-      ${stat("Gap to goal", f(g.gap), "Goal minus booked")}
+      ${stat("Gap to goal", f(g.gap), "Goal minus contracted")}
       ${stat("Pipeline coverage", `<span class="tag" style="font-size:22px;padding:0 10px;border:none;background:none"><span class="dot ${covCls}"></span>${isFinite(g.coverageWeighted) ? g.coverageWeighted.toFixed(2) + "×" : "—"}</span>`, `Weighted · raw ${isFinite(g.coverageRaw) ? g.coverageRaw.toFixed(2) + "×" : "—"}`)}
-      ${stat("Projected " + y, f(g.projected), "Booked + weighted pipeline")}
+      ${stat("Projected " + y, f(g.projected), "Contracted + weighted pipeline")}
       ${stat("Still to find", f(g.shortfall), g.shortfall > 0 ? "New pipeline needed beyond today's" : "Covered if pipeline converts")}
     </div>
 
@@ -178,7 +178,7 @@
     const activeMrr = d.accounts.filter(a => a.status === "Active").reduce((s, a) => s + (+a.mrr || 0), 0);
     return `<div class="page-head"><div><div class="eyebrow">Accounts</div><h1>Clients and prospects</h1><p>Active MRR <b class="teal num">${f(activeMrr)}</b> across ${d.accounts.filter(a => a.status === "Active").length} clients.</p></div><button class="btn" data-act="new-account">Add account →</button></div>
       <div class="toolbar"><input id="aq" placeholder="Search accounts" value="${esc(ui.acctQ)}"></div>
-      <div class="table-wrap"><table><thead><tr><th>Account</th><th>Status</th><th>Entity</th><th>ICP</th><th>Owner</th><th class="r">MRR</th><th class="r">Booked ${y}</th><th>Contract end</th><th class="r">Open deals</th><th class="r">Open ${y} value</th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>Account</th><th>Status</th><th>Entity</th><th>ICP</th><th>Owner</th><th class="r">MRR</th><th class="r">Contracted ${y}</th><th>Contract end</th><th class="r">Open deals</th><th class="r">Open ${y} value</th></tr></thead><tbody>
       ${rows.map(a => {
         const open = d.deals.filter(x => x.accountId === a.id && C.isOpen(x)), ov = open.reduce((s, x) => s + C.inYear(x, y), 0);
         const days = a.contractEnd ? C.daysBetween(today(), a.contractEnd) : null;
@@ -198,7 +198,7 @@
     const open = deals.filter(C.isOpen);
     return `<div class="page-head"><div><div class="eyebrow"><a href="#accounts" class="dim">Accounts</a> / ${esc(a.status)}</div><h1>${esc(a.name)}</h1><p>${esc(a.industry || "")} ${a.website ? `· <a href="https://${esc(a.website)}" target="_blank">${esc(a.website)} ↗</a>` : ""}</p></div>
       <div style="display:flex;gap:10px"><button class="btn ghost" data-act="edit-account" data-id="${a.id}">Edit</button><button class="btn" data-act="new-deal" data-account="${a.id}">Add deal →</button></div></div>
-      <div class="grid g4">${stat("MRR", a.mrr ? f(a.mrr) : "—", a.entity === "BC" ? "Bravecore" : "Braveheart", true)}${stat("Booked " + y, f(fpaRows.reduce((s, r) => s + r.amount, 0)), fpaRows.length + " invoices in FP&A")}${stat("Contract end", fdate(a.contractEnd), a.contractEnd ? C.daysBetween(today(), a.contractEnd) + " days" : "")}${stat("Open pipeline " + y, f(open.reduce((s, x) => s + C.inYear(x, y), 0)), open.length + " open deals")}</div>
+      <div class="grid g4">${stat("MRR", a.mrr ? f(a.mrr) : "—", a.entity === "BC" ? "Bravecore" : "Braveheart", true)}${stat("Contracted " + y, f(fpaRows.reduce((s, r) => s + r.amount, 0)), fpaRows.length + " invoices in FP&A")}${stat("Contract end", fdate(a.contractEnd), a.contractEnd ? C.daysBetween(today(), a.contractEnd) + " days" : "")}${stat("Open pipeline " + y, f(open.reduce((s, x) => s + C.inYear(x, y), 0)), open.length + " open deals")}</div>
       <div class="section grid g2">
         <div class="panel"><div class="eyebrow">Details</div><div class="kv"><div>Owner</div><div>${esc(a.owner || "—")}</div><div>ICP fit</div><div>${a.icp ? "Yes" : "No"}</div><div>Entity</div><div>${a.entity}</div><div>Notes</div><div>${esc(a.notes || "—")}</div></div></div>
         <div class="panel"><div style="display:flex;justify-content:space-between"><div class="eyebrow">Contacts</div><button class="btn ghost sm" data-act="new-contact" data-account="${a.id}">Add</button></div>
@@ -211,7 +211,7 @@
           ${acts.length ? acts.map(x => `<div class="list-row" style="align-items:flex-start"><div><span class="tag">${esc(x.type)}</span> <span class="note">${fdate(x.date)} · ${esc(x.by)}</span><div style="margin-top:4px">${esc(x.note)}</div></div></div>`).join("") : `<div class="empty">No activity logged.</div>`}
         </div>
         <div class="panel"><div class="eyebrow">FP&A · ${y} invoices</div>
-          ${fpaRows.length ? fpaRows.map(r => `<div class="list-row"><span>${r.month}</span><span class="num">${f(r.amount)}</span></div>`).join("") : `<div class="empty">Nothing booked in FP&A for ${y}.</div>`}
+          ${fpaRows.length ? fpaRows.map(r => `<div class="list-row"><span>${r.month}</span><span class="num">${f(r.amount)}</span></div>`).join("") : `<div class="empty">Nothing contracted in FP&A for ${y}.</div>`}
         </div>
       </div>`;
   }
@@ -294,10 +294,10 @@
       </div>
       <div class="section grid g2">
         <div class="panel accent"><div class="eyebrow">FP&A link · ${S.fpaLive ? "hourly copy" : "snapshot"}</div>
-          <p style="margin:0 0 8px">Booked ${s.goalYear}: <b class="teal num">${f(booked.fpa)}</b> from ${d.fpa.rows.length} FP&A rows · ${S.fpaLive ? "copied " : "synced "}${fdate(d.fpa.syncedAt)}</p>
-          <p class="note">${S.mode === "cloud" ? "Copied from the FP&A AR pipeline every hour (invoice month in " + s.goalYear + ", USD). Last copy: " + (d.fpa.syncedAtFull ? esc(new Date(d.fpa.syncedAtFull).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })) : "none") + "." + (S.fpaError ? " " + esc(S.fpaError) : "") : esc(d.fpa.source || "")} Won deals count as "won, not yet in FP&A" until you tick "In FP&A" on the deal, so revenue is never counted twice.</p>
+          <p style="margin:0 0 8px">Contracted ${s.goalYear}: <b class="teal num">${f(booked.fpa)}</b> from ${d.fpa.rows.length} FP&A rows · ${S.fpaLive ? "copied " : "synced "}${fdate(d.fpa.syncedAt)}</p>
+          <p class="note">${S.mode === "cloud" ? "Contracted revenue = every FP&A AR pipeline row (signed retainers and projects, Draft or invoiced) whose service month is in " + s.goalYear + ", in USD. Retainers are billed in the month of service, so invoice month = service month = P&L month. Copied from FP&A every hour. Last copy: " + (d.fpa.syncedAtFull ? esc(new Date(d.fpa.syncedAtFull).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })) : "none") + "." + (S.fpaError ? " " + esc(S.fpaError) : "") : esc(d.fpa.source || "")} Won deals count as "won, not yet in FP&A" until you tick "In FP&A" on the deal, so revenue is never counted twice.</p>
           ${S.mode === "cloud" ? `<button class="btn ghost sm" data-act="fpa-refresh">Reload FP&A copy</button>` : ""}
-          ${(() => { const um = {}; d.fpa.rows.filter(r => !r.accountId).forEach(r => um[r.client] = (um[r.client] || 0) + r.amount); const ks = Object.keys(um); return ks.length ? `<div class="eyebrow" style="margin-top:14px">FP&A clients not matched to an account (still counted in booked)</div>${ks.map(k => `<div class="list-row"><div><b>${esc(k)}</b><div class="note">${f(um[k])}</div></div><div style="display:flex;gap:6px" class="need-admin"><select style="width:200px">${opts(d.accounts.map(a => ({ v: a.id, l: a.name })), "", "Map to account…")}</select><button class="btn ghost sm" data-act="map-fpa" data-client="${esc(k)}">Map</button></div></div>`).join("")}` : ""; })()}
+          ${(() => { const um = {}; d.fpa.rows.filter(r => !r.accountId).forEach(r => um[r.client] = (um[r.client] || 0) + r.amount); const ks = Object.keys(um); return ks.length ? `<div class="eyebrow" style="margin-top:14px">FP&A clients not matched to an account (still counted in contracted)</div>${ks.map(k => `<div class="list-row"><div><b>${esc(k)}</b><div class="note">${f(um[k])}</div></div><div style="display:flex;gap:6px" class="need-admin"><select style="width:200px">${opts(d.accounts.map(a => ({ v: a.id, l: a.name })), "", "Map to account…")}</select><button class="btn ghost sm" data-act="map-fpa" data-client="${esc(k)}">Map</button></div></div>`).join("")}` : ""; })()}
           ${S.mode === "local" ? `<textarea id="fpa-json" style="margin-top:10px" placeholder='[{"accountId":"a-client","month":"2027-02","amount":5000}]'></textarea><div style="margin-top:8px"><button class="btn ghost sm" data-act="fpa-import">Replace FP&A snapshot</button></div>` : ""}
         </div>
         <div class="panel"><div class="eyebrow">Data</div>

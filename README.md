@@ -8,7 +8,7 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
 
 | Screen | What it does |
 |---|---|
-| **Command Centre** | 2027 goal bar (booked from FP&A, won deals not yet in FP&A, weighted pipeline). Anjan's three numbers: booked, renewal value of the book, upsell/projects. Also new-business pipeline, gap, coverage, projection, forecast categories, renewal radar, stale deals and the top open deals |
+| **Command Centre** | 2027 goal bar (contracted revenue from FP&A, won deals not yet in FP&A, weighted pipeline). Anjan's three numbers: contracted, renewal value of the book, upsell/projects. Also new-business pipeline, gap, coverage, projection, forecast categories, renewal radar, stale deals and the top open deals |
 | **Pipeline** | Every deal in a table or kanban board. Filter, sort, drag to change stage, CSV export |
 | **Accounts** | Clients and prospects with MRR, booked revenue, contract end and open pipeline. Each account page shows contacts, deals, activity log and FP&A invoices |
 | **Scorecard** | Anirban's variable pay. Retention is measured on the 1 Dec 2026 opening book: 60% floor, pro-rata, capped at 100% of the 50% weight. New business uses progressive 5/7/10% slabs on contract value signed |
@@ -19,7 +19,8 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
 
 - **Pipeline is valued on goal-year revenue, not deal value.** Each deal has a monthly value, a one-time fee, a term and a revenue start date. Example: a $60K, 12-month deal starting in July counts as $30K toward 2027.
 - **Three streams.** Renewal means the existing client at current terms. Upsell/Project is expansion on an existing client. New is a new logo.
-- **No double counting.** Booked revenue comes from the FP&A AR pipeline. A won deal counts as "won, not yet in FP&A" until you tick *In FP&A* on it.
+- **Contracted revenue (the goal bar).** Every FP&A AR pipeline row (signed retainers and projects, Draft or invoiced) whose service month falls in the goal year, in USD. Indexed bills retainers in the month of service, so invoice month = service month = P&L month. This is deliberately called "contracted", not "booked": in FP&A, "booked" means invoiced only.
+- **No double counting.** Contracted revenue comes from the FP&A AR pipeline. A won deal counts as "won, not yet in FP&A" until you tick *In FP&A* on it.
 - **Stages.** 1 Identified 5% · 2 Contacted 10% · 3 Discovery 25% · 4 Proposal 50% · 5 Verbal 75% · 6 Won · 7 Lost (needs a loss reason). Forecast categories: stage 5 is Commit, stage 4 is Best case, stages 1–3 are Pipeline.
 - **Every open deal needs a next step and date.** Deals without one show up under "Needs attention".
 - **Every change goes into the audit trail.** Each entry records who made the change, when, and the field-level before and after.
