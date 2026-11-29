@@ -66,7 +66,7 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
 1. Project `indexed-crm` (ref `ycucwzfnoilnuxpqhbsu`, Mumbai) already exists in the Indexed organisation.
 2. **SQL Editor** → paste `supabase/crm.sql` → **Run**.
 3. **Authentication → Sign In / Providers → Email** → turn **off** "Allow new users to sign up".
-4. Sign in as a super admin and add everyone else under **Settings → Team** (see *Team* below).
+4. Sign in as a super admin and add everyone else under **Settings → Team** (see *Team* above).
    The first super admin is added once in the SQL Editor:
    ```sql
    insert into public.crm_roles (user_id, email, role)
