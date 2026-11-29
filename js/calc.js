@@ -87,18 +87,35 @@
 
   /* Auto-renewals: active accounts whose contract renews by itself unless notice is given. Visibility only:
    * nothing is added to contracted revenue until a renewal is signed. */
-  C.addMonthsEnd = (iso, n) => { const [y, m] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + n + 1, 0)).toISOString().slice(0, 10); };
   C.addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  /* Same day n months later, clamped to the month's last day (31 Dec + 6 → 30 Jun). Month-end dates stay month-end. */
+  C.addMonths = (iso, n) => {
+    const [y, m, d] = iso.split("-").map(Number), last = (yy, mm) => new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+    const isEnd = d === last(y, m - 1), t = new Date(Date.UTC(y, m - 1 + n, 1)), ty = t.getUTCFullYear(), tm = t.getUTCMonth();
+    return new Date(Date.UTC(ty, tm, isEnd ? last(ty, tm) : Math.min(d, last(ty, tm)))).toISOString().slice(0, 10);
+  };
+  /* Renewal position of an auto-renewing / rolling contract. contractEnd is the end of the initial (or current fixed) term;
+   * once it passes, the contract keeps renewing in renewTermMonths steps (1 = rolls monthly). */
   C.autoRenewal = (a, today) => {
     if (!a || !a.autoRenew || !a.contractEnd) return null;
     today = today || C.today();
     const notice = Math.max(0, Number(a.noticeDays) || 0), term = Math.max(1, Number(a.renewTermMonths) || 1);
-    const noticeBy = C.addDays(a.contractEnd, -notice);
-    return { account: a, noticeBy, renewsTo: C.addMonthsEnd(a.contractEnd, term), term, notice,
-      daysToNotice: C.daysBetween(today, noticeBy), daysToEnd: C.daysBetween(today, a.contractEnd) };
+    let periodEnd = a.contractEnd, renewed = 0;
+    while (periodEnd < today && renewed < 600) { periodEnd = C.addMonths(periodEnd, term); renewed++; }
+    const noticeBy = C.addDays(periodEnd, -notice);
+    return { account: a, term, notice, monthly: term === 1, renewed: renewed > 0, initialEnd: a.contractEnd, periodEnd,
+      noticeBy, renewsTo: C.addMonths(periodEnd, term), daysToNotice: C.daysBetween(today, noticeBy), daysToEnd: C.daysBetween(today, periodEnd) };
   };
+  C.renewalText = (r, fd) => {
+    if (!r) return "";
+    if (r.monthly && r.renewed) return `Rolls monthly since ${fd(r.initialEnd)}; ${r.notice} days' notice to end. Current month ends ${fd(r.periodEnd)}`;
+    if (r.monthly) return `Initial term ends ${fd(r.periodEnd)}, then rolls monthly unless notice by ${fd(r.noticeBy)} (${r.notice} days)`;
+    return `${r.renewed ? "Auto-renewed; current term ends " + fd(r.periodEnd) + ", then renews" : "Ends " + fd(r.periodEnd) + ", then auto-renews"} ${r.term} months to ${fd(r.renewsTo)} unless notice by ${fd(r.noticeBy)} (${r.notice} days)`;
+  };
+  /* Needs attention: fixed terms that are about to auto-renew, and initial terms about to turn into monthly rolling.
+   * Contracts already rolling month to month aren't listed every month. Visibility only: nothing counts as contracted until signed. */
   C.autoRenewals = (db, today) => db.accounts.filter(a => a.status === "Active").map(a => C.autoRenewal(a, today))
-    .filter(r => r && r.daysToEnd >= 0 && r.daysToEnd <= db.settings.renewalRadarDays).sort((x, y) => x.daysToNotice - y.daysToNotice);
+    .filter(r => r && !(r.monthly && r.renewed) && r.daysToEnd >= 0 && r.daysToEnd <= db.settings.renewalRadarDays).sort((x, y) => x.daysToNotice - y.daysToNotice);
 
   /* Renewal radar: active accounts whose contract ends within N days; flags if no open renewal deal. */
   C.renewalRadar = (db, today) => {
@@ -106,11 +123,11 @@
     const N = db.settings.renewalRadarDays;
     return db.accounts.filter(a => a.status === "Active" && a.contractEnd)
       .map(a => {
-        const days = C.daysBetween(today, a.contractEnd);
+        const ar = C.autoRenewal(a, today), days = ar ? ar.daysToEnd : C.daysBetween(today, a.contractEnd);
         const deal = db.deals.find(d => d.accountId === a.id && d.type === "Renewal" && C.isOpen(d));
-        return { account: a, days, deal };
+        return { account: a, days, deal, ar };
       })
-      .filter(r => r.days <= N)
+      .filter(r => r.days <= N && !(r.ar && r.ar.monthly && r.ar.renewed))
       .sort((x, y) => x.days - y.days);
   };
 
