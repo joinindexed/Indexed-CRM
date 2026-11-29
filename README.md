@@ -58,6 +58,21 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
   - FP&A stores just the token's hash. To cut the link, drop that one function in FP&A.
   - Each run is logged in `crm_private.sync_log`.
 - **Updates from other people** appear within about 20 seconds.
+- **Google Sheet sync.** The "Pipeline - Live Tracker" sheet is the pipeline input, kept in step with the CRM:
+
+  | Tab | What it is |
+  |---|---|
+  | Pipeline [Input] | Where deals are entered. Deal IDs are `Indexed-001`, `Indexed-002`, … |
+  | Pipeline [as per CRM] | Read-only copy of the CRM pipeline |
+  | Invoice tracker [as per FP&A] | Closed-won deals only: is each one in the FP&A invoice tracker? Read-only |
+  | Delta | Every difference between input and CRM, with a reason and an action that runs as soon as it's picked |
+  | Sync | Pick a direction and tick Run |
+
+  - The sheet script (`sheets/pipeline-sync.gs`) calls the Edge Function `crm-sheet-sync`, which does all the comparing and CRM writing.
+  - The script's token is the sheet's credential. Only its SHA-256 hash is stored, in `crm_private.sheet_link`.
+  - **FP&A is never written** by the sheet or the CRM. Only Karan reviews and pushes changes into the FP&A tool.
+  - Deal IDs come from one counter (`crm_private.ref_counter`, via `crm_claim_refs`) shared by the sheet and the CRM app, so the two never hand out the same ID.
+  - Stage names and the goal year come from CRM Settings. Each refresh copies them into the sheet's Lists tab and relabels input rows by stage number.
 
 ## Go live (one time)
 

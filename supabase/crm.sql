@@ -161,3 +161,44 @@ commit;
 --   select tablename, policyname, cmd from pg_policies where schemaname = 'public' order by 1, 2;
 --   select * from public.crm_roles;
 --   select max(synced_at), count(*) from public.fpa_booked;
+
+-- ── Google Sheet sync + shared Deal IDs (Indexed-001, …) ──────────────────────
+-- The sheet's Apps Script calls the Edge Function crm-sheet-sync with a token; only its SHA-256 is stored here.
+-- Set or rotate it with:
+--   insert into crm_private.sheet_link (id, token_sha256) values (1, encode(extensions.digest('<token>', 'sha256'), 'hex'))
+--   on conflict (id) do update set token_sha256 = excluded.token_sha256, created_at = now();
+create extension if not exists pgcrypto with schema extensions;
+create schema if not exists crm_private;
+revoke all on schema crm_private from public, anon, authenticated;
+create table if not exists crm_private.sheet_link (id int primary key check (id = 1), token_sha256 text not null, created_at timestamptz not null default now());
+revoke all on crm_private.sheet_link from public, anon, authenticated;
+create or replace function public.crm_sheet_token_ok(token text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from crm_private.sheet_link where id = 1 and token_sha256 = encode(extensions.digest(token, 'sha256'), 'hex'))
+$$;
+revoke all on function public.crm_sheet_token_ok(text) from public, anon, authenticated;
+grant execute on function public.crm_sheet_token_ok(text) to service_role;
+
+-- One counter for Deal IDs, shared by the CRM app and the sheet, so they never collide.
+create table if not exists crm_private.ref_counter (id int primary key check (id = 1), last int not null default 0);
+insert into crm_private.ref_counter (id, last) values (1, 0) on conflict (id) do nothing;
+revoke all on crm_private.ref_counter from public, anon, authenticated;
+create or replace function public.crm_claim_refs(n int default 1)
+returns setof text language plpgsql security definer set search_path = '' as $$
+declare v_last int;
+begin
+  if n < 1 or n > 500 then raise exception 'n must be 1..500'; end if;
+  if auth.uid() is not null and coalesce(public.crm_role(), '') not in ('admin', 'sales', 'ops') then
+    raise exception 'No CRM role' using errcode = '42501';
+  end if;
+  update crm_private.ref_counter set last = last + n where id = 1 returning last into v_last;
+  return query select 'Indexed-' || lpad(g::text, 3, '0') from generate_series(v_last - n + 1, v_last) g;
+end $$;
+revoke all on function public.crm_claim_refs(int) from public, anon;
+grant execute on function public.crm_claim_refs(int) to authenticated, service_role;
+create or replace function public.crm_bump_refs(seen int)
+returns int language sql security definer set search_path = '' as $$
+  update crm_private.ref_counter set last = greatest(last, seen) where id = 1 returning last
+$$;
+revoke all on function public.crm_bump_refs(int) from public, anon, authenticated;
+grant execute on function public.crm_bump_refs(int) to service_role;

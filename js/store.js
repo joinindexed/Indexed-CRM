@@ -89,6 +89,11 @@
       if (!r.ok) throw new Error(d.error || d.message || "HTTP " + r.status);
       return d;
     },
+    async claimRefs(n) {
+      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/rpc/crm_claim_refs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n }) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    },
     async changePassword(password) {
       const r = await Auth.fetch(`${cfg.supabaseUrl}/auth/v1/user`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
       const d = await r.json().catch(() => ({}));
@@ -299,6 +304,19 @@
     },
     team(action, payload) { if (!this.isAdmin() || this.mode !== "cloud") return Promise.reject(new Error("Only a super admin can manage the team.")); return Cloud.team(action, payload); },
     changePassword(pw) { return Cloud.changePassword(pw); },
+    /* Deal IDs (Indexed-001, …) come from one counter shared with the Google Sheet sync, so they never collide. */
+    async claimRef() {
+      if (this.mode === "cloud") return (await Cloud.claimRefs(1))[0];
+      const n = Math.max(0, ...this.db.deals.map(d => { const m = String(d.ref || "").match(/^Indexed-(\d+)$/); return m ? +m[1] : 0; }));
+      return "Indexed-" + String(n + 1).padStart(3, "0");
+    },
+    /* Give a saved deal its ID if it has none yet. */
+    ensureRef(dealId) {
+      const d = this.db.deals.find(x => x.id === dealId);
+      if (!d || d.ref || !this.canEdit()) return;
+      this.claimRef().then(ref => { const cur = this.db.deals.find(x => x.id === dealId); if (cur && !cur.ref) { this._do({ kind: "upsert", coll: "deals", rec: { ...cur, ref } }); this._emit(); } })
+        .catch(e => this._setStatus(this.status, "Couldn't get a Deal ID: " + e.message));
+    },
     async signOut() { clearInterval(this._poll); await this.flush(); await Auth.signOut(); location.reload(); }
   };
 

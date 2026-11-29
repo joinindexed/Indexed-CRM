@@ -121,7 +121,7 @@
     </tr></thead><tbody>${rows.map(d => {
       const a = acct(d.accountId), iy = C.inYear(d, y);
       return `<tr class="click" data-deal="${d.id}">
-        <td><b>${esc(a.name)}</b><div class="note">${esc(d.name.replace(a.name, "").replace(/^\s*[—-]\s*/, "") || d.name)}</div></td>
+        <td><b>${esc(a.name)}</b><div class="note">${d.ref ? esc(d.ref) + " · " : ""}${esc(d.name.replace(a.name, "").replace(/^\s*[—-]\s*/, "") || d.name)}</div></td>
         <td>${typeTag(d.type)}</td><td>${d.type === "New" ? "New" : "Existing"}</td><td>${esc(d.channel)}</td><td>${esc(d.sourcer)}</td><td>${stageTag(d)}</td>
         <td class="r num">${d.mrr ? f(d.mrr) : (d.oneTime ? `<span class="note">one-time</span>` : "—")}</td><td class="r num">${f(C.tcv(d))}</td>
         <td class="r num"><b>${f(iy)}</b></td><td class="r num">${f(iy * C.stage(db(), d.stage).prob)}</td>
@@ -443,7 +443,7 @@
       <label class="f full">Notes<textarea id="m-notes">${esc(deal.notes || "")}</textarea></label>
       <div class="full panel tight" id="m-preview"></div>
     </div>`;
-    const bg = modal({ eyebrow: isNew ? "New deal" : "Edit deal", h: isNew ? "Add deal" : deal.name }, body, (bg) => {
+    const bg = modal({ eyebrow: isNew ? "New deal · ID given on save" : (deal.ref || "Edit deal") + " · edit deal", h: isNew ? "Add deal" : deal.name }, body, (bg) => {
       let accountId = val(bg, "m-acct");
       if (accountId === "__new" || (!accountId && val(bg, "m-newacct"))) {
         const nm = val(bg, "m-newacct"); if (!nm) { say("Enter the new account name."); return false; }
@@ -457,7 +457,7 @@
         mrr: +val(bg, "m-mrr") || 0, oneTime: +val(bg, "m-one") || 0, termMonths: Math.max(1, +val(bg, "m-term") || 1), startDate: val(bg, "m-start"), closeDate: val(bg, "m-close"),
         nextStep: val(bg, "m-next"), nextStepDate: val(bg, "m-nextd"), lossReason: val(bg, "m-loss"), inFpa: val(bg, "m-fpa"), notes: val(bg, "m-notes") };
       if (stage === 6 && deal.stage !== 6) rec.wonAt = today();
-      S.upsert("deals", rec); toast("Deal saved");
+      S.upsert("deals", rec); S.ensureRef(rec.id); toast("Deal saved");
     }, isNew ? null : () => S.remove("deals", deal.id));
     const prev = () => {
       const tmp = { mrr: +val(bg, "m-mrr") || 0, oneTime: +val(bg, "m-one") || 0, termMonths: +val(bg, "m-term") || 1, startDate: val(bg, "m-start") };
@@ -595,9 +595,9 @@
   }
   function download(name, text) { showText(name, text); }
   function exportCsv() {
-    const y = db().settings.goalYear, cols = ["Client", "Deal", "Type", "New/Existing", "Channel", "Sourcer", "Owner", "Stage", "Probability", "MRR", "One-time", "Term", "Start", "Close", "Contract value", y + " value", "Weighted", "Next step", "Next step date"];
+    const y = db().settings.goalYear, cols = ["Deal ID", "Client", "Deal", "Type", "New/Existing", "Channel", "Sourcer", "Owner", "Stage", "Probability", "MRR", "One-time", "Term", "Start", "Close", "Contract value", y + " value", "Weighted", "Next step", "Next step date"];
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const rows = filteredDeals().map(d => { const st = C.stage(db(), d.stage), iy = C.inYear(d, y); return [acct(d.accountId).name, d.name, d.type, d.type === "New" ? "New" : "Existing", d.channel, d.sourcer, d.owner, st.name, st.prob, d.mrr, d.oneTime, d.termMonths, d.startDate, d.closeDate, C.tcv(d), iy, iy * st.prob, d.nextStep, d.nextStepDate].map(q).join(","); });
+    const rows = filteredDeals().map(d => { const st = C.stage(db(), d.stage), iy = C.inYear(d, y); return [d.ref || "", acct(d.accountId).name, d.name, d.type, d.type === "New" ? "New" : "Existing", d.channel, d.sourcer, d.owner, st.name, st.prob, d.mrr, d.oneTime, d.termMonths, d.startDate, d.closeDate, C.tcv(d), iy, iy * st.prob, d.nextStep, d.nextStepDate].map(q).join(","); });
     download("indexed-pipeline-" + today() + ".csv", [cols.map(q).join(","), ...rows].join("\n"), "text/csv");
   }
 
