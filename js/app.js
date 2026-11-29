@@ -213,10 +213,11 @@
   }
   /* ---------- contracts ---------- */
   const contractsOf = (a) => (a.contracts || []).slice().sort((x, y) => (y.start || "").localeCompare(x.start || ""));
-  const isCurrent = (c) => !c.end || c.end >= today();
+  const cStatus = (c) => c.start && c.start > today() ? "Upcoming" : c.end && c.end < today() ? "Ended" : "Current";
+  const isCurrent = (c) => cStatus(c) === "Current";
   function contractCell(a) {
     const cs = contractsOf(a); if (!cs.length) return `<span class="dim">—</span>`;
-    const cur = cs.find(isCurrent) || cs[0];
+    const cur = cs.find(isCurrent) || cs.find(c => cStatus(c) === "Upcoming") || cs[0];
     return `<a href="${esc(cur.url)}" target="_blank" rel="noopener" data-stop="1" title="${esc(cur.title)}">Open ↗</a>${cs.length > 1 ? ` <span class="note">+${cs.length - 1}</span>` : ""}`;
   }
   function contractsList(a) {
@@ -228,7 +229,7 @@
       <div class="table-wrap" style="border:none;background:none"><table><thead><tr><th>Contract</th><th>Entity</th><th class="r">Monthly fee</th><th>Start</th><th>End</th><th>Status</th><th>Note</th><th></th></tr></thead><tbody>
       ${cs.map(c => `<tr><td><a href="${esc(c.url)}" target="_blank" rel="noopener"><b>${esc(c.title || "Contract")}</b> ↗</a></td><td>${esc(c.entity || "—")}</td>
         <td class="r num">${c.monthlyFee ? f(c.monthlyFee) : "—"}</td><td>${fdate(c.start)}</td><td>${fdate(c.end)}</td>
-        <td><span class="tag"><span class="dot ${isCurrent(c) ? "good" : "mute"}"></span>${isCurrent(c) ? "Current" : "Ended"}</span>${c.signed === false ? ` <span class="tag"><span class="dot warn"></span>Unsigned</span>` : ""}</td>
+        <td><span class="tag"><span class="dot ${isCurrent(c) ? "good" : cStatus(c) === "Upcoming" ? "teal" : "mute"}"></span>${cStatus(c)}</span>${c.signed === false ? ` <span class="tag"><span class="dot warn"></span>Unsigned</span>` : ""}</td>
         <td class="note" style="max-width:320px">${esc(c.note || "")}</td><td><button class="btn ghost sm" data-act="edit-contract" data-account="${a.id}" data-id="${c.id}">Edit</button></td></tr>`).join("")}
       </tbody></table></div>`;
   }
