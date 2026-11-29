@@ -85,6 +85,21 @@
     };
   };
 
+  /* Auto-renewals: active accounts whose contract renews by itself unless notice is given. Visibility only:
+   * nothing is added to contracted revenue until a renewal is signed. */
+  C.addMonthsEnd = (iso, n) => { const [y, m] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + n + 1, 0)).toISOString().slice(0, 10); };
+  C.addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  C.autoRenewal = (a, today) => {
+    if (!a || !a.autoRenew || !a.contractEnd) return null;
+    today = today || C.today();
+    const notice = Math.max(0, Number(a.noticeDays) || 0), term = Math.max(1, Number(a.renewTermMonths) || 1);
+    const noticeBy = C.addDays(a.contractEnd, -notice);
+    return { account: a, noticeBy, renewsTo: C.addMonthsEnd(a.contractEnd, term), term, notice,
+      daysToNotice: C.daysBetween(today, noticeBy), daysToEnd: C.daysBetween(today, a.contractEnd) };
+  };
+  C.autoRenewals = (db, today) => db.accounts.filter(a => a.status === "Active").map(a => C.autoRenewal(a, today))
+    .filter(r => r && r.daysToEnd >= 0 && r.daysToEnd <= db.settings.renewalRadarDays).sort((x, y) => x.daysToNotice - y.daysToNotice);
+
   /* Renewal radar: active accounts whose contract ends within N days; flags if no open renewal deal. */
   C.renewalRadar = (db, today) => {
     today = today || C.today();

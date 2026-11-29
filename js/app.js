@@ -50,7 +50,7 @@
   /* ---------- 1. Command Centre ---------- */
   function viewCommand() {
     const d = db(), g = C.goal(d), y = d.settings.goalYear;
-    const fc = C.forecastByCat(d), radar = C.renewalRadar(d), stale = C.staleDeals(d);
+    const fc = C.forecastByCat(d), radar = C.renewalRadar(d), stale = C.staleDeals(d), autos = C.autoRenewals(d);
     const w = (x) => Math.max(0, Math.min(100, x / g.goal * 100));
     const bBooked = w(g.booked.fpa), bPend = w(g.booked.wonPending), bW = w(g.pipeline.weighted);
     const nb = C.newBusiness(d), ret = C.retention(d);
@@ -98,10 +98,11 @@
 
     <div class="section grid g2">
       <div class="panel"><div class="eyebrow">Renewal radar · next ${d.settings.renewalRadarDays} days</div>
-        ${radar.length ? radar.map(r => `<div class="list-row"><div><a href="#account-${r.account.id}"><b>${esc(r.account.name)}</b></a><div class="note">${f(r.account.mrr)}/mo · ends ${fdate(r.account.contractEnd)}</div></div><div style="text-align:right">${r.deal ? stageTag(r.deal) : `<span class="tag"><span class="dot poor"></span>No renewal deal</span>`}<div class="note" style="color:${r.days < 0 ? "var(--poor)" : r.days < 30 ? "var(--warn)" : "var(--text-2)"}">${r.days < 0 ? Math.abs(r.days) + " days past end" : r.days + " days left"}</div></div></div>`).join("") : `<div class="empty">No contracts ending in the window.</div>`}
+        ${radar.length ? radar.map(r => `<div class="list-row"><div><a href="#account-${r.account.id}"><b>${esc(r.account.name)}</b></a><div class="note">${f(r.account.mrr)}/mo · ends ${fdate(r.account.contractEnd)}${r.account.autoRenew ? " · auto-renews" : ""}</div></div><div style="text-align:right">${r.deal ? stageTag(r.deal) : `<span class="tag"><span class="dot poor"></span>No renewal deal</span>`}<div class="note" style="color:${r.days < 0 ? "var(--poor)" : r.days < 30 ? "var(--warn)" : "var(--text-2)"}">${r.days < 0 ? Math.abs(r.days) + " days past end" : r.days + " days left"}</div></div></div>`).join("") : `<div class="empty">No contracts ending in the window.</div>`}
       </div>
-      <div class="panel"><div class="eyebrow">Needs attention · ${stale.length} deals</div>
-        ${stale.length ? stale.slice(0, 8).map(dl => `<div class="list-row click" data-deal="${dl.id}" style="cursor:pointer"><div><b>${esc(dl.name)}</b><div class="note">${esc(dl.owner || "")} · ${dl.nextStep ? "Next step overdue " + fdate(dl.nextStepDate) : "No next step set"}</div></div><div class="num">${fk(C.inYear(dl, y))}</div></div>`).join("") : `<div class="empty">Every open deal has a current next step.</div>`}
+      <div class="panel"><div class="eyebrow">Needs attention · ${stale.length} deals${autos.length ? " · " + autos.length + " auto-renewal" + (autos.length > 1 ? "s" : "") : ""}</div>
+        ${autos.map(r => `<div class="list-row"><div><a href="#account-${r.account.id}"><b>${esc(r.account.name)}</b></a> <span class="tag"><span class="dot warn"></span>Auto-renews</span><div class="note">Ends ${fdate(r.account.contractEnd)}, then renews ${r.term} months to ${fdate(r.renewsTo)} unless notice by <b style="color:${r.daysToNotice < 0 ? "var(--text-2)" : r.daysToNotice <= 7 ? "var(--poor)" : "var(--warn)"}">${fdate(r.noticeBy)}</b> (${r.daysToNotice < 0 ? "notice window passed" : r.daysToNotice + " days"}). Not counted as contracted until signed.</div></div><div class="num">${f(r.account.mrr)}/mo</div></div>`).join("")}
+        ${stale.length ? stale.slice(0, 8).map(dl => `<div class="list-row click" data-deal="${dl.id}" style="cursor:pointer"><div><b>${esc(dl.name)}</b><div class="note">${esc(dl.owner || "")} · ${dl.nextStep ? "Next step overdue " + fdate(dl.nextStepDate) : "No next step set"}</div></div><div class="num">${fk(C.inYear(dl, y))}</div></div>`).join("") : (autos.length ? "" : `<div class="empty">Every open deal has a current next step.</div>`)}
       </div>
     </div>
 
@@ -206,7 +207,7 @@
         return `<tr class="click" data-account="${a.id}"><td><b>${esc(a.name)}</b><div class="note">${esc(a.industry || "")}</div></td>
           <td><span class="tag"><span class="dot ${a.status === "Active" ? "good" : a.status === "Prospect" ? "teal" : "poor"}"></span>${a.status}</span></td><td>${a.entity}</td><td>${a.icp ? "Yes" : "—"}</td><td>${esc(a.owner || "")}</td>
           <td class="r num">${a.mrr ? f(a.mrr) : "—"}</td><td class="r num">${booked[a.id] ? f(booked[a.id]) : "—"}</td>
-          <td>${fdate(a.contractEnd)}${a.status === "Active" && days != null && days <= 90 ? `<div class="note" style="color:${days < 30 ? "var(--warn)" : "var(--text-2)"}">${days < 0 ? "lapsed" : days + " days"}</div>` : ""}</td>
+          <td>${fdate(a.contractEnd)}${a.autoRenew ? `<div class="note">auto-renews ${a.renewTermMonths || 1} mo</div>` : ""}${a.status === "Active" && days != null && days <= 90 ? `<div class="note" style="color:${days < 30 ? "var(--warn)" : "var(--text-2)"}">${days < 0 ? "lapsed" : days + " days"}</div>` : ""}</td>
           <td>${contractCell(a)}</td>
           <td class="r num">${open.length || "—"}</td><td class="r num">${ov ? f(ov) : "—"}</td></tr>`;
       }).join("")}</tbody></table></div>`;
@@ -265,7 +266,7 @@
       <div style="display:flex;gap:10px"><button class="btn ghost" data-act="edit-account" data-id="${a.id}">Edit</button><button class="btn" data-act="new-deal" data-account="${a.id}">Add deal →</button></div></div>
       <div class="grid g4">${stat("MRR", a.mrr ? f(a.mrr) : "—", a.entity === "BC" ? "Bravecore" : "Braveheart", true)}${stat("Contracted " + y, f(fpaRows.reduce((s, r) => s + r.amount, 0)), fpaRows.length + " invoices in FP&A")}${stat("Contract end", fdate(a.contractEnd), a.contractEnd ? C.daysBetween(today(), a.contractEnd) + " days" : "")}${stat("Open pipeline " + y, f(open.reduce((s, x) => s + C.inYear(x, y), 0)), open.length + " open deals")}</div>
       <div class="section grid g2">
-        <div class="panel"><div class="eyebrow">Details</div><div class="kv"><div>Owner</div><div>${esc(a.owner || "—")}</div><div>ICP fit</div><div>${a.icp ? "Yes" : "No"}</div><div>Entity</div><div>${a.entity}</div><div>Notes</div><div>${esc(a.notes || "—")}</div></div></div>
+        <div class="panel"><div class="eyebrow">Details</div><div class="kv"><div>Owner</div><div>${esc(a.owner || "—")}</div><div>ICP fit</div><div>${a.icp ? "Yes" : "No"}</div><div>Entity</div><div>${a.entity}</div><div>Renewal</div><div>${(() => { const r = C.autoRenewal(a); return r ? `Auto-renews ${r.term} months to ${fdate(r.renewsTo)} unless notice by <b>${fdate(r.noticeBy)}</b> (${r.notice} days). Not counted as contracted until signed.` : "Ends on the contract end date (no auto-renewal)"; })()}</div><div>Notes</div><div>${esc(a.notes || "—")}</div></div></div>
         <div class="panel"><div style="display:flex;justify-content:space-between"><div class="eyebrow">Contacts</div><button class="btn ghost sm" data-act="new-contact" data-account="${a.id}">Add</button></div>
           ${contacts.length ? contacts.map(c => `<div class="list-row"><div><b>${esc(c.name)}</b> ${c.decisionMaker ? `<span class="tag">Decision maker</span>` : ""}<div class="note">${esc(c.role || "")} ${c.email ? "· " + esc(c.email) : ""}</div></div><button class="btn ghost sm" data-act="edit-contact" data-id="${c.id}">Edit</button></div>`).join("") : `<div class="empty">No contacts yet.</div>`}
         </div>
@@ -547,9 +548,12 @@
       <label class="f">Website<input id="m-web" value="${esc(a.website || "")}"></label>
       <label class="f">Name in FP&A / Xero<input id="m-fpa" value="${esc(a.fpaClient || "")}" placeholder="e.g. Acme Holdings LLC"></label>
       <label class="f" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px"><input id="m-icp" type="checkbox" ${a.icp ? "checked" : ""}> ICP fit</label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px"><input id="m-auto" type="checkbox" ${a.autoRenew ? "checked" : ""}> Auto-renews unless notice</label>
+      <label class="f">Renews for (months)<input id="m-term" type="number" min="1" value="${a.renewTermMonths || 6}"></label>
+      <label class="f">Notice period (days)<input id="m-notice" type="number" min="0" value="${a.noticeDays ?? 30}"></label>
       <label class="f full">Notes<textarea id="m-notes">${esc(a.notes || "")}</textarea></label></div>`,
       (bg) => { const nm = val(bg, "m-name"); if (!nm) { say("Name required"); return false; }
-        S.upsert("accounts", { ...a, name: nm, status: val(bg, "m-status"), entity: val(bg, "m-entity"), mrr: +val(bg, "m-mrr") || 0, contractEnd: val(bg, "m-end"), industry: val(bg, "m-ind"), owner: val(bg, "m-owner"), website: val(bg, "m-web"), fpaClient: val(bg, "m-fpa"), icp: val(bg, "m-icp"), notes: val(bg, "m-notes") }); toast("Account saved"); },
+        S.upsert("accounts", { ...a, name: nm, status: val(bg, "m-status"), entity: val(bg, "m-entity"), mrr: +val(bg, "m-mrr") || 0, contractEnd: val(bg, "m-end"), industry: val(bg, "m-ind"), owner: val(bg, "m-owner"), website: val(bg, "m-web"), fpaClient: val(bg, "m-fpa"), icp: val(bg, "m-icp"), autoRenew: val(bg, "m-auto"), renewTermMonths: Math.max(1, +val(bg, "m-term") || 1), noticeDays: Math.max(0, +val(bg, "m-notice") || 0), notes: val(bg, "m-notes") }); toast("Account saved"); },
       isNew ? null : () => { if (db().deals.some(x => x.accountId === a.id)) { say("Delete or move this account's deals first."); return; } S.remove("accounts", a.id); location.hash = "#accounts"; });
   }
 
