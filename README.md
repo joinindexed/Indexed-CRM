@@ -45,6 +45,14 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
   - The bonus plan lives in its own table, `public.crm_bonus`. Only `admin` and `sales` can read it, and only `admin` can change it. It is never stored in the shared document.
   - A trigger on `crm_data` refuses any change to settings from anyone who isn't `admin`.
 
+- **Team.** Super admins manage logins in **Settings → Team**, with no SQL needed:
+  - **Add person:** enter an email and pick a role. The CRM creates the login and shows a temporary password once, ready to copy and send.
+  - **Change a role:** use the dropdown next to the person.
+  - **Reset password:** issues a new temporary password.
+  - **Remove:** deletes the login, so access ends straight away. Past edits stay in the audit trail.
+  - Anyone can set their own password with **Change password** at the bottom of the menu.
+  - Creating logins needs the service key, so it runs in the Edge Function `supabase/functions/crm-admin`. That function only acts for callers who are `admin`. Nobody can change or remove themselves, so you can't lock yourself out.
+
 - **FP&A booked revenue is copied in every hour, inside Supabase.** A `pg_cron` job in the CRM project (`crm-sync-fpa`, at :17) calls one read-only FP&A function, `crm_export_booked(token)`, and refreshes the `fpa_booked` table.
   - The CRM holds only FP&A's public anon key plus a shared token, never an FP&A service key.
   - FP&A stores just the token's hash. To cut the link, drop that one function in FP&A.
@@ -58,14 +66,14 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
 1. Project `indexed-crm` (ref `ycucwzfnoilnuxpqhbsu`, Mumbai) already exists in the Indexed organisation.
 2. **SQL Editor** → paste `supabase/crm.sql` → **Run**.
 3. **Authentication → Sign In / Providers → Email** → turn **off** "Allow new users to sign up".
-4. **Authentication → Users → Add user → Create new user**. Do this for each person, with "Auto Confirm User" ticked.
-5. Give each person a role in the SQL Editor:
+4. Sign in as a super admin and add everyone else under **Settings → Team** (see *Team* below).
+   The first super admin is added once in the SQL Editor:
    ```sql
    insert into public.crm_roles (user_id, email, role)
    select id, email, 'admin' from auth.users where email = 'karan@joinindexed.com'
    on conflict (user_id) do update set role = excluded.role;
    ```
-   Use `'sales'` or `'ops'` for others.
+5. Deploy the team Edge Function: `supabase functions deploy crm-admin` (already deployed to `indexed-crm`).
 6. `js/config.js` already points at the CRM project: `ycucwzfnoilnuxpqhbsu`, Mumbai.
 
 ### 2. Connect the hourly FP&A copy

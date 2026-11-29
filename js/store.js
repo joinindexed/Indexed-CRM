@@ -82,6 +82,19 @@
       const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_bonus?id=eq.1`, { method: "PATCH", headers: { "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ data }) });
       return r.ok;
     },
+    /* Team admin (super admins only): Edge Function crm-admin holds the service key, never the browser. */
+    async team(action, payload) {
+      const r = await Auth.fetch(`${cfg.supabaseUrl}/functions/v1/crm-admin`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ action }, payload || {})) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || d.message || "HTTP " + r.status);
+      return d;
+    },
+    async changePassword(password) {
+      const r = await Auth.fetch(`${cfg.supabaseUrl}/auth/v1/user`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.msg || d.error_description || d.message || "HTTP " + r.status);
+      return true;
+    },
     async booked(year) {
       const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/fpa_booked?month=like.${year}-*&select=client,entity,month,amount,synced_at&order=client,month`);
       if (!r.ok) throw new Error("HTTP " + r.status);
@@ -284,6 +297,8 @@
         if (row.updated_by && row.updated_by !== this.email && root.CRMToast) root.CRMToast("Updated by " + row.updated_by);
       } catch (e) { /* stay quiet; next poll retries */ }
     },
+    team(action, payload) { if (!this.isAdmin() || this.mode !== "cloud") return Promise.reject(new Error("Only a super admin can manage the team.")); return Cloud.team(action, payload); },
+    changePassword(pw) { return Cloud.changePassword(pw); },
     async signOut() { clearInterval(this._poll); await this.flush(); await Auth.signOut(); location.reload(); }
   };
 

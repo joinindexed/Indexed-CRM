@@ -306,9 +306,87 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" data-act="export-json">Export JSON</button><label class="btn ghost sm need-admin" style="cursor:pointer">Import JSON<input type="file" id="imp" accept=".json" style="display:none"></label><button class="btn danger sm need-admin" data-act="reset">Reset to blank</button></div>
         </div>
       </div>
+      ${S.mode === "cloud" ? `<div class="section panel" id="team"><div class="eyebrow">Team · who can sign in</div><div class="empty">Loading…</div></div>` : ""}
       <div class="section"><div class="eyebrow">Audit trail · last 50 changes</div>
         ${d.audit.length ? `<div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead><tbody>${d.audit.slice(0, 50).map(x => `<tr><td class="num">${new Date(x.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</td><td>${esc(x.by)}</td><td>${esc(x.entity)} · ${esc(x.action)}</td><td class="note">${esc(x.detail)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="panel empty">No changes yet.</div>`}
       </div>`;
+  }
+
+  /* ---------- Team (super admins) ---------- */
+  const ROLE_OPTS = [
+    { v: "admin", l: "Super admin", d: "Everything, including Settings and the Scorecard" },
+    { v: "sales", l: "Sales", d: "Everything except Settings" },
+    { v: "ops", l: "Operations", d: "Command Centre, Pipeline, Accounts, Inputs" }
+  ];
+  const team = { members: null, error: "" };
+  async function loadTeam() {
+    try { team.members = (await S.team("list")).members; team.error = ""; } catch (e) { team.error = e.message; }
+    renderTeam();
+  }
+  function renderTeam() {
+    const el = $("#team"); if (!el) return;
+    const fmtWhen = (t) => t ? new Date(t).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "Never";
+    const rows = (team.members || []).map(m => `<tr>
+        <td><b>${esc(m.email)}</b>${m.you ? ` <span class="tag">You</span>` : ""}</td>
+        <td>${m.you ? esc((ROLE_OPTS.find(r => r.v === m.role) || { l: m.role }).l) : `<select data-team-role="${m.id}" data-email="${esc(m.email)}" style="width:150px">${opts(ROLE_OPTS, m.role || "", m.role ? null : "No access")}</select>`}</td>
+        <td class="note">${fmtWhen(m.last_sign_in_at)}</td>
+        <td class="r">${m.you ? "" : `<button class="btn ghost sm" data-act="team-reset" data-id="${m.id}" data-email="${esc(m.email)}">Reset password</button> <button class="btn danger sm" data-act="team-remove" data-id="${m.id}" data-email="${esc(m.email)}">Remove</button>`}</td>
+      </tr>`).join("");
+    el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div class="eyebrow" style="margin:0">Team · who can sign in</div><button class="btn sm" data-act="team-add">Add person →</button></div>
+      <p class="note">${ROLE_OPTS.map(r => `<b>${r.l}</b>: ${r.d}.`).join(" ")}</p>
+      ${team.error ? `<div class="warnbox">${esc(team.error)}</div>` : !team.members ? `<div class="empty">Loading…</div>` : `<div class="table-wrap" style="border:none;background:none"><table><thead><tr><th>Email</th><th>Role</th><th>Last sign-in</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`}`;
+    $$("[data-team-role]", el).forEach(sel => sel.onchange = async () => {
+      const label = (ROLE_OPTS.find(r => r.v === sel.value) || {}).l;
+      try { await S.team("set_role", { user_id: sel.dataset.teamRole, role: sel.value }); S.log("team", sel.dataset.teamRole, "update", `${sel.dataset.email} → ${label}`); toast(`${sel.dataset.email} is now ${label}`); }
+      catch (e) { toast(e.message); }
+      loadTeam();
+    });
+  }
+  function credentials(email, password, intro) {
+    const site = location.origin + location.pathname;
+    const text = `Indexed CRM\n${site}\nEmail: ${email}\nTemporary password: ${password}\n\nAfter you sign in, use "Change password" at the bottom of the menu to set your own.`;
+    const bg = document.createElement("div"); bg.className = "modal-bg";
+    bg.innerHTML = `<div class="modal"><div class="eyebrow">Team</div><h2>${esc(intro)}</h2><p class="note">Send this to ${esc(email)}. The password is shown only once.</p><textarea style="min-height:150px;font-size:13px" readonly>${esc(text)}</textarea><div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn ghost" data-x="close">Done</button><button class="btn" data-x="copy">Copy →</button></div></div></div>`;
+    document.body.appendChild(bg); $("[data-x=close]", bg).onclick = () => bg.remove();
+    $("[data-x=copy]", bg).onclick = () => { const ta = $("textarea", bg); ta.select(); (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("Copied"), () => { try { document.execCommand("copy"); toast("Copied"); } catch (e) { toast("Select all and copy"); } }); };
+  }
+  function teamAdd() {
+    const bg = document.createElement("div"); bg.className = "modal-bg";
+    bg.innerHTML = `<form class="modal"><div class="eyebrow">Team</div><h2>Add person</h2><div class="form" style="grid-template-columns:1fr">
+        <label class="f">Email<input id="t-email" type="email" required placeholder="name@joinindexed.com"></label>
+        <label class="f">Role<select id="t-role">${opts(ROLE_OPTS, "ops")}</select></label>
+        <p class="note" style="margin:0">${ROLE_OPTS.map(r => `<b>${r.l}</b>: ${r.d}.`).join("<br>")}</p></div>
+      <div class="merr warnbox" style="display:none;margin-top:14px"></div>
+      <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button type="button" class="btn ghost" data-x="cancel">Cancel</button><button class="btn" data-x="go">Create login →</button></div></div></form>`;
+    document.body.appendChild(bg); $("#t-email", bg).focus();
+    $("[data-x=cancel]", bg).onclick = () => bg.remove();
+    $("form", bg).onsubmit = async (e) => {
+      e.preventDefault(); const go = $("[data-x=go]", bg); go.disabled = true; go.textContent = "Creating…";
+      const email = $("#t-email", bg).value.trim(), role = $("#t-role", bg).value, label = (ROLE_OPTS.find(r => r.v === role) || {}).l;
+      try {
+        const r = await S.team("add", { email, role });
+        S.log("team", r.id, "create", `${email} added as ${label}`);
+        bg.remove(); loadTeam();
+        if (r.password) credentials(email, r.password, `${email} can sign in`); else toast(`${email} already had a login; role set to ${label}`);
+      } catch (err) { say(err.message); go.disabled = false; go.textContent = "Create login →"; }
+    };
+  }
+  function changePassword() {
+    const bg = document.createElement("div"); bg.className = "modal-bg";
+    bg.innerHTML = `<form class="modal" style="max-width:420px"><div class="eyebrow">${esc(S.email)}</div><h2>Change password</h2><div class="form" style="grid-template-columns:1fr">
+        <label class="f">New password<input id="p-1" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="f">Repeat it<input id="p-2" type="password" autocomplete="new-password" minlength="8" required></label></div>
+      <div class="merr warnbox" style="display:none;margin-top:14px"></div>
+      <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button type="button" class="btn ghost" data-x="cancel">Cancel</button><button class="btn" data-x="go">Save →</button></div></div></form>`;
+    document.body.appendChild(bg); $("#p-1", bg).focus();
+    $("[data-x=cancel]", bg).onclick = () => bg.remove();
+    $("form", bg).onsubmit = async (e) => {
+      e.preventDefault();
+      const a = $("#p-1", bg).value, b = $("#p-2", bg).value;
+      if (a.length < 8) return say("Use at least 8 characters.");
+      if (a !== b) return say("The two passwords don't match.");
+      try { await S.changePassword(a); bg.remove(); toast("Password changed"); } catch (err) { say(err.message); }
+    };
   }
 
   /* In-page replacements for alert/confirm (blocked in sandboxed frames). */
@@ -445,6 +523,7 @@
     account() { bindRows(); },
     scorecard() {}, inputs() {},
     setup() {
+      if (S.mode === "cloud" && S.isAdmin()) { renderTeam(); loadTeam(); }
       const imp = $("#imp"); imp && imp.addEventListener("change", e => { const file = e.target.files[0]; if (!file) return; file.text().then(t => { try { S.import(t); toast("Imported"); render(); } catch (err) { say(err.message); } }); });
     }
   };
@@ -491,6 +570,14 @@
     if (a === "sign-out") S.signOut();
     if (a === "fpa-import") { try { const rows = JSON.parse($("#fpa-json").value); if (!Array.isArray(rows)) throw new Error("Expected an array"); S.setPath("fpa", { syncedAt: today(), source: "Pasted snapshot", rows }, rows.length + " FP&A rows pasted", true); render(); toast("FP&A snapshot replaced"); } catch (err) { say("Invalid JSON: " + err.message); } }
     if (a === "save-settings") saveSettings();
+    if (a === "team-add") teamAdd();
+    if (a === "team-reset") ask(`Give ${t.dataset.email} a new temporary password? Their current one stops working.`, async () => {
+      try { const r = await S.team("reset_password", { user_id: t.dataset.id }); S.log("team", t.dataset.id, "update", `${t.dataset.email} password reset`); credentials(t.dataset.email, r.password, `New password for ${t.dataset.email}`); } catch (e) { toast(e.message); }
+    });
+    if (a === "team-remove") ask(`Remove ${t.dataset.email}? Their login is deleted and they lose access straight away. Their past edits stay in the audit trail.`, async () => {
+      try { await S.team("remove", { user_id: t.dataset.id }); S.log("team", t.dataset.id, "delete", `${t.dataset.email} removed`); toast(`${t.dataset.email} removed`); loadTeam(); } catch (e) { toast(e.message); }
+    });
+    if (a === "change-password") changePassword();
   });
 
   function saveSettings() {
@@ -529,7 +616,7 @@
   }
   function sidebarUser() {
     const box = $("#who-box");
-    if (S.mode === "cloud") box.innerHTML = `<div>${esc(S.email)}</div><div class="dim">${esc(S.roleLabel())}</div><button class="btn ghost sm" style="margin-top:6px" data-act="sign-out">Sign out</button>`;
+    if (S.mode === "cloud") box.innerHTML = `<div>${esc(S.email)}</div><div class="dim">${esc(S.roleLabel())}</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn ghost sm" data-act="change-password">Change password</button><button class="btn ghost sm" data-act="sign-out">Sign out</button></div>`;
     else { box.innerHTML = `Editing as<select id="who">${opts(S.db.settings.sourcers, S.user)}</select>`; $("#who").onchange = (e) => { S.setUser(e.target.value); toast("Editing as " + e.target.value); }; }
   }
   function start() {
