@@ -6,7 +6,9 @@ One JSON document (`db`). Each collection maps 1:1 to a table when the shared ba
 `goalYear`, `goal`, `stages[{id,name,prob}]`, `dealTypes`, `channels`, `sourcers`, `lossReasons`, `staleDays`, `renewalRadarDays`, `bonus{person, annualVariable, retention{weight,floor,cap,openingDate}, newBusiness{basis,creditSourcer,slabs[{from,to,rate}]}}`
 
 ## accounts
-`id, name, entity (BH|BC), status (Active|Prospect|Churned), icp, industry, mrr, contractEnd, owner, website, fpaClient, notes, contracts[]`
+`id, name, entity (BH|BC), status (Active|Prospect|Churned), icp, industry, mrr, contractEnd, autoRenew, renewTermMonths, noticeDays, owner, website, fpaClient, notes, contracts[]`
+
+`autoRenew`, `renewTermMonths`, `noticeDays`: the contract renews by itself unless notice is given. This is for visibility only: the Command Centre's Needs attention list and the renewal radar show the notice-by date, and nothing counts as contracted until a renewal is signed.
 
 `contracts[]`: `{id, title, url, entity, monthlyFee, start, end, signed, note}`. Links to the signed agreements in Drive. A contract with no end date, or an end date that hasn't passed, counts as current. The account page warns when current contracts' monthly fees don't add up to the account's MRR.
 
