@@ -298,7 +298,7 @@
           <p class="note">${S.fpaLive ? "Read straight from the FP&A AR pipeline (invoice month in " + s.goalYear + ", USD) every time the CRM loads." : esc(d.fpa.source || "") + (S.fpaError ? " · live read failed: " + esc(S.fpaError) : "")} Won deals count as "won, not yet in FP&A" until you tick "In FP&A" on the deal, so revenue is never counted twice.</p>
           ${S.mode === "cloud" ? `<button class="btn ghost sm" data-act="fpa-refresh">Refresh from FP&A</button>` : ""}
           ${(() => { const um = {}; d.fpa.rows.filter(r => !r.accountId).forEach(r => um[r.client] = (um[r.client] || 0) + r.amount); const ks = Object.keys(um); return ks.length ? `<div class="eyebrow" style="margin-top:14px">FP&A clients not matched to an account (still counted in booked)</div>${ks.map(k => `<div class="list-row"><div><b>${esc(k)}</b><div class="note">${f(um[k])}</div></div><div style="display:flex;gap:6px" class="need-admin"><select style="width:200px">${opts(d.accounts.map(a => ({ v: a.id, l: a.name })), "", "Map to account…")}</select><button class="btn ghost sm" data-act="map-fpa" data-client="${esc(k)}">Map</button></div></div>`).join("")}` : ""; })()}
-          ${S.mode === "local" ? `<textarea id="fpa-json" style="margin-top:10px" placeholder='[{"accountId":"a-smartfog","month":"2027-02","amount":10000}]'></textarea><div style="margin-top:8px"><button class="btn ghost sm" data-act="fpa-import">Replace FP&A snapshot</button></div>` : ""}
+          ${S.mode === "local" ? `<textarea id="fpa-json" style="margin-top:10px" placeholder='[{"accountId":"a-client","month":"2027-02","amount":5000}]'></textarea><div style="margin-top:8px"><button class="btn ghost sm" data-act="fpa-import">Replace FP&A snapshot</button></div>` : ""}
         </div>
         <div class="panel"><div class="eyebrow">Data</div>
           <p class="note">Storage: <b>${esc(S.backend.name)}</b>. ${S.mode === "cloud" ? "Everyone with a CRM role sees the same data. Signed in as " + esc(S.email) + " (" + esc(S.role) + "). Last saved by " + esc(S.lastBy || "—") + "." : "Data stays in this browser. Configure Supabase in js/config.js to share it."}</p>
@@ -346,7 +346,7 @@
     const body = `<div class="form">
       <label class="f">Account<select id="m-acct">${opts(acctOpts, deal.accountId, "Select…")}<option value="__new">+ New account…</option></select></label>
       <label class="f">New account name<input id="m-newacct" placeholder="Only if creating a new account"></label>
-      <label class="f full">Deal name<input id="m-name" value="${esc(deal.name)}" placeholder="e.g. Smart Fog — 2027 renewal"></label>
+      <label class="f full">Deal name<input id="m-name" value="${esc(deal.name)}" placeholder="e.g. Acme — 2027 renewal"></label>
       <label class="f">Type<select id="m-type">${opts(s.dealTypes, deal.type)}</select></label>
       <label class="f">Stage<select id="m-stage">${opts(s.stages.map(x => ({ v: x.id, l: x.id + " · " + x.name + " (" + Math.round(x.prob * 100) + "%)" })), deal.stage)}</select></label>
       <label class="f">Channel (lead source)<select id="m-channel">${opts(s.channels, deal.channel, "Select…")}</select></label>
@@ -400,7 +400,7 @@
       <label class="f">Industry<input id="m-ind" value="${esc(a.industry || "")}"></label>
       <label class="f">Owner<select id="m-owner">${opts(db().settings.sourcers, a.owner)}</select></label>
       <label class="f">Website<input id="m-web" value="${esc(a.website || "")}"></label>
-      <label class="f">Name in FP&A / Xero<input id="m-fpa" value="${esc(a.fpaClient || "")}" placeholder="e.g. Knoqly LLC"></label>
+      <label class="f">Name in FP&A / Xero<input id="m-fpa" value="${esc(a.fpaClient || "")}" placeholder="e.g. Acme Holdings LLC"></label>
       <label class="f" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px"><input id="m-icp" type="checkbox" ${a.icp ? "checked" : ""}> ICP fit</label>
       <label class="f full">Notes<textarea id="m-notes">${esc(a.notes || "")}</textarea></label></div>`,
       (bg) => { const nm = val(bg, "m-name"); if (!nm) { say("Name required"); return false; }
