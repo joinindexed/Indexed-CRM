@@ -11,9 +11,9 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
 | **Command Centre** | 2027 goal bar (contracted revenue from FP&A, won deals not yet in FP&A, weighted pipeline). Anjan's three numbers: contracted, renewal value of the book, upsell/projects. Also new-business pipeline, gap, coverage, projection, forecast categories, renewal radar, stale deals and the top open deals |
 | **Pipeline** | Every deal in a table or kanban board. Filter, sort, drag to change stage, CSV export |
 | **Accounts** | Clients and prospects with MRR, booked revenue, contract end and open pipeline. Each account page shows contacts, deals, activity log and FP&A invoices |
-| **Scorecard** | Anirban's variable pay. Retention is measured on the 1 Dec 2026 opening book: 60% floor, pro-rata, capped at 100% of the 50% weight. New business uses progressive 5/7/10% slabs on contract value signed |
+| **Scorecard** | Anirban's variable pay. Admins and sales only. Retention is measured on the 1 Dec 2026 opening book: 60% floor, pro-rata, capped at 100% of the 50% weight. New business uses progressive 5/7/10% slabs on contract value signed |
 | **Inputs** | Placeholders for the top-of-funnel channels: cold email, LinkedIn, Upwork, paid ads, content, referrals, Anjan's network. Includes a weekly manual log and pipeline by channel |
-| **Settings** | Goal, stages and probabilities, bonus plan, lists, FP&A snapshot, export/import, audit trail |
+| **Settings** | Admins only. Goal, stages and probabilities, bonus plan, lists, FP&A snapshot, export/import, audit trail |
 
 ## Key rules
 
@@ -33,13 +33,17 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
 - **Shared row:** all CRM data lives in one row, `public.crm_data`.
   - Saves only go through if the row hasn't changed since you loaded it.
   - If two people save at the same moment, the second save re-reads the row, replays its own changes on top, and saves again. Nobody's edit is lost.
-- **Roles** live in `public.crm_roles` and are enforced by row-level security:
+- **Roles** live in `public.crm_roles`:
 
-  | Role | Can do |
-  |---|---|
-  | `admin` | Everything, including settings, import and reset |
-  | `editor` | Deals, accounts, contacts, activity, inputs |
-  | `viewer` | Read only |
+  | Role | Who | Sees and edits |
+  |---|---|---|
+  | `admin` | Super admin (Karan, Anjan) | Everything, including Settings, the Scorecard, import and reset |
+  | `sales` | Sales leader / salesperson (Anirban) | Everything except Settings |
+  | `ops` | Operations (data entry) | Command Centre, Pipeline, Accounts, Inputs. No Settings, no Scorecard |
+
+  Hidden screens are backed by the database, not just the menu:
+  - The bonus plan lives in its own table, `public.crm_bonus`. Only `admin` and `sales` can read it, and only `admin` can change it. It is never stored in the shared document.
+  - A trigger on `crm_data` refuses any change to settings from anyone who isn't `admin`.
 
 - **FP&A booked revenue is copied in every hour, inside Supabase.** A `pg_cron` job in the CRM project (`crm-sync-fpa`, at :17) calls one read-only FP&A function, `crm_export_booked(token)`, and refreshes the `fpa_booked` table.
   - The CRM holds only FP&A's public anon key plus a shared token, never an FP&A service key.
@@ -61,7 +65,7 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
    select id, email, 'admin' from auth.users where email = 'karan@joinindexed.com'
    on conflict (user_id) do update set role = excluded.role;
    ```
-   Use `'editor'` or `'viewer'` for others.
+   Use `'sales'` or `'ops'` for others.
 6. `js/config.js` already points at the CRM project: `ycucwzfnoilnuxpqhbsu`, Mumbai.
 
 ### 2. Connect the hourly FP&A copy

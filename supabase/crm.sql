@@ -2,8 +2,12 @@
 -- CRM logins live only here. Nobody gets an FP&A account or FP&A access through the CRM.
 --
 -- What it creates:
---   crm_roles   who can use the CRM: admin (everything incl. settings), editor (deals, accounts, contacts,
---               activity, inputs), viewer (read only).
+--   crm_roles   who can use the CRM:
+--                 admin  super admin: everything, including Settings and the Scorecard
+--                 sales  sales leader / salesperson: everything except Settings
+--                 ops    operations: enters data; everything except Settings and the Scorecard
+--   crm_bonus   one row (id = 1) with the sales bonus plan. Kept out of crm_data so ops can't read it:
+--               admin and sales read it, only admin changes it.
 --   crm_data    one shared row (id = 1) holding the whole CRM document as jsonb. Saves are conditional on
 --               updated_at, so two people editing at once never overwrite each other.
 --   fpa_booked  a copy of FP&A booked revenue per client per invoice month, written ONLY by the hourly sync job
@@ -19,20 +23,25 @@
 --        insert into public.crm_roles (user_id, email, role)
 --        select id, email, 'admin' from auth.users where email = 'karan@joinindexed.com'
 --        on conflict (user_id) do update set role = excluded.role;
---      Repeat with 'editor' or 'viewer' for others.
+--      Use 'sales' or 'ops' for others.
 --
 -- Rollback:
---   drop table if exists public.fpa_booked, public.crm_data, public.crm_roles cascade;
---   drop function if exists public.crm_role(), public.crm_stamp();
+--   drop table if exists public.fpa_booked, public.crm_bonus, public.crm_data, public.crm_roles cascade;
+--   drop function if exists public.crm_role(), public.crm_stamp(), public.crm_guard();
 
 begin;
 
 create table if not exists public.crm_roles (
   user_id    uuid primary key references auth.users (id) on delete cascade,
   email      text not null,
-  role       text not null check (role in ('admin', 'editor', 'viewer')),
+  role       text not null,
   created_at timestamptz not null default now()
 );
+-- Roles before 29 Nov 2026 were admin / editor / viewer.
+alter table public.crm_roles drop constraint if exists crm_roles_role_check;
+update public.crm_roles set role = 'sales' where role = 'editor';
+update public.crm_roles set role = 'ops' where role = 'viewer';
+alter table public.crm_roles add constraint crm_roles_role_check check (role in ('admin', 'sales', 'ops'));
 
 create table if not exists public.crm_data (
   id         int primary key check (id = 1),
@@ -41,6 +50,17 @@ create table if not exists public.crm_data (
   updated_by text not null default ''
 );
 insert into public.crm_data (id) values (1) on conflict (id) do nothing;
+
+create table if not exists public.crm_bonus (
+  id         int primary key check (id = 1),
+  data       jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  updated_by text not null default ''
+);
+-- First run: move the bonus plan out of the shared document.
+insert into public.crm_bonus (id, data)
+select 1, coalesce(data #> '{settings,bonus}', '{}'::jsonb) from public.crm_data where id = 1
+on conflict (id) do nothing;
 
 create table if not exists public.fpa_booked (
   client     text not null,
@@ -69,6 +89,24 @@ begin
 end $$;
 drop trigger if exists crm_stamp on public.crm_data;
 create trigger crm_stamp before update on public.crm_data for each row execute function public.crm_stamp();
+drop trigger if exists crm_stamp on public.crm_bonus;
+create trigger crm_stamp before update on public.crm_bonus for each row execute function public.crm_stamp();
+
+-- Guard on the shared document: the bonus plan never lands in it, and only an admin can change settings.
+-- (auth.uid() is null in the SQL editor and for the service key, which are not restricted.)
+create or replace function public.crm_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.data := new.data #- '{settings,bonus}';
+  if auth.uid() is not null and coalesce(public.crm_role(), '') <> 'admin'
+     and (new.data -> 'settings') is distinct from ((old.data #- '{settings,bonus}') -> 'settings') then
+    raise exception 'Only a super admin can change CRM settings' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+drop trigger if exists crm_guard on public.crm_data;
+create trigger crm_guard before update on public.crm_data for each row execute function public.crm_guard();
+update public.crm_data set data = data #- '{settings,bonus}' where id = 1 and data #> '{settings,bonus}' is not null;
 
 -- ── crm_data ──
 alter table public.crm_data enable row level security;
@@ -77,12 +115,27 @@ revoke insert, delete, truncate on public.crm_data from authenticated;
 grant select, update on public.crm_data to authenticated;
 drop policy if exists "crm: role holders read" on public.crm_data;
 drop policy if exists "crm: admin and editor write" on public.crm_data;
+drop policy if exists "crm: role holders write" on public.crm_data;
 create policy "crm: role holders read" on public.crm_data
   for select to authenticated using ((select public.crm_role()) is not null);
-create policy "crm: admin and editor write" on public.crm_data
+create policy "crm: role holders write" on public.crm_data
   for update to authenticated
-  using ((select public.crm_role()) in ('admin', 'editor'))
-  with check ((select public.crm_role()) in ('admin', 'editor'));
+  using ((select public.crm_role()) in ('admin', 'sales', 'ops'))
+  with check ((select public.crm_role()) in ('admin', 'sales', 'ops'));
+
+-- ── crm_bonus ──  admin and sales read; admin writes.
+alter table public.crm_bonus enable row level security;
+revoke all on public.crm_bonus from anon;
+revoke insert, delete, truncate on public.crm_bonus from authenticated;
+grant select, update on public.crm_bonus to authenticated;
+drop policy if exists "crm: admin and sales read bonus" on public.crm_bonus;
+drop policy if exists "crm: admin writes bonus" on public.crm_bonus;
+create policy "crm: admin and sales read bonus" on public.crm_bonus
+  for select to authenticated using ((select public.crm_role()) in ('admin', 'sales'));
+create policy "crm: admin writes bonus" on public.crm_bonus
+  for update to authenticated
+  using ((select public.crm_role()) = 'admin')
+  with check ((select public.crm_role()) = 'admin');
 
 -- ── crm_roles ──  each user reads only their own row; roles are changed in the dashboard / SQL editor.
 alter table public.crm_roles enable row level security;

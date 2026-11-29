@@ -39,6 +39,7 @@
     let path = h, arg;
     if (h.startsWith("account-")) { path = "account"; arg = h.slice(8); }
     if (path === "settings") path = "setup";
+    if (!S.canSee(path)) { path = ""; if (h) history.replaceState(null, "", "#"); }
     const view = routes[path] || viewCommand;
     $$(".nav a").forEach(a => a.classList.toggle("active", a.dataset.r === (path === "account" ? "accounts" : path)));
     $("#main").innerHTML = view(arg);
@@ -83,16 +84,16 @@
       ${stat("Still to find", f(g.shortfall), g.shortfall > 0 ? "New pipeline needed beyond today's" : "Covered if pipeline converts")}
     </div>
 
-    <div class="section grid g2">
+    <div class="section grid ${S.canSee("scorecard") ? "g2" : ""}">
       <div class="panel"><div class="eyebrow">Forecast categories · ${y} revenue</div>
         ${["Commit", "Best case", "Pipeline"].map(k => `<div class="list-row"><div><b>${k}</b> <span class="note">${k === "Commit" ? "Stage 5" : k === "Best case" ? "Stage 4" : "Stages 1–3"}</span></div><div class="num" style="min-width:200px"><div class="hbar ${k === "Commit" ? "" : "white"}"><span style="width:${Math.min(100, fc[k] / Math.max(1, g.gap) * 100)}%"></span></div><div style="text-align:right;font-weight:700">${f(fc[k])}</div></div></div>`).join("")}
       </div>
-      <div class="panel"><div class="eyebrow">Anirban · on track to earn</div>
-        ${d.settings.bonus.annualVariable ? "" : `<div class="warnbox" style="margin-bottom:10px">Enter the annual variable in <a href="#setup">Settings</a> to show retention payout in dollars.</div>`}
+      ${S.canSee("scorecard") ? `<div class="panel"><div class="eyebrow">${esc(d.settings.bonus.person || "Sales")} · on track to earn</div>
+        ${d.settings.bonus.annualVariable ? "" : `<div class="warnbox" style="margin-bottom:10px">${S.isAdmin() ? `Enter the annual variable in <a href="#setup">Settings</a>` : "An admin needs to enter the annual variable"} to show retention payout in dollars.</div>`}
         <div class="list-row"><div><b>Retention</b><div class="note">${C.pct(ret.ratio)} of ${f(ret.opening)} opening MRR · floor ${C.pct(ret.floor)}</div></div><div class="num" style="font-weight:800;font-size:18px">${f(ret.payout)}</div></div>
         <div class="list-row"><div><b>New business</b><div class="note">Signed ${f(nb.signed)} · with weighted pipeline ${f(nb.signed + nb.weightedOpen)}</div></div><div class="num" style="font-weight:800;font-size:18px">${f(nb.onTrack.total)}</div></div>
         <div style="margin-top:8px"><a href="#scorecard">Open scorecard →</a></div>
-      </div>
+      </div>` : ""}
     </div>
 
     <div class="section grid g2">
@@ -220,8 +221,8 @@
   function viewScorecard() {
     const d = db(), b = d.settings.bonus, ret = C.retention(d), nb = C.newBusiness(d), y = d.settings.goalYear;
     const v = +b.annualVariable || 0;
-    return `<div class="page-head"><div><div class="eyebrow">Scorecard · ${esc(b.person)}</div><h1>Variable pay tracker</h1><p>Retention on the 1 Dec 2026 book, plus progressive commission on new business signed from 1 Dec 2026 to 31 Dec ${y}.</p></div><a class="btn ghost" href="#setup">Edit plan →</a></div>
-      ${v ? "" : `<div class="warnbox" style="margin-bottom:16px">Annual variable not set. Retention payout shows $0 until you enter it in Settings.</div>`}
+    return `<div class="page-head"><div><div class="eyebrow">Scorecard · ${esc(b.person)}</div><h1>Variable pay tracker</h1><p>Retention on the 1 Dec 2026 book, plus progressive commission on new business signed from 1 Dec 2026 to 31 Dec ${y}.</p></div>${S.isAdmin() ? `<a class="btn ghost" href="#setup">Edit plan →</a>` : ""}</div>
+      ${v ? "" : `<div class="warnbox" style="margin-bottom:16px">Annual variable not set. Retention payout shows $0 until an admin enters it in Settings.</div>`}
       <div class="grid g4">
         ${stat("Retained MRR", C.pct(ret.ratio), `${f(ret.current)} of ${f(ret.opening)} opening`, true)}
         ${stat("Retention payout", f(ret.payout), `Max ${f(ret.max)} · ${ret.ratio < ret.floor ? "below " + C.pct(ret.floor) + " floor" : "factor " + C.pct(ret.factor)}`)}
@@ -301,7 +302,7 @@
           ${S.mode === "local" ? `<textarea id="fpa-json" style="margin-top:10px" placeholder='[{"accountId":"a-client","month":"2027-02","amount":5000}]'></textarea><div style="margin-top:8px"><button class="btn ghost sm" data-act="fpa-import">Replace FP&A snapshot</button></div>` : ""}
         </div>
         <div class="panel"><div class="eyebrow">Data</div>
-          <p class="note">Storage: <b>${esc(S.backend.name)}</b>. ${S.mode === "cloud" ? "Everyone with a CRM role sees the same data. Signed in as " + esc(S.email) + " (" + esc(S.role) + "). Last saved by " + esc(S.lastBy || "—") + "." : "Data stays in this browser. Configure Supabase in js/config.js to share it."}</p>
+          <p class="note">Storage: <b>${esc(S.backend.name)}</b>. ${S.mode === "cloud" ? "Everyone with a CRM role sees the same data. Signed in as " + esc(S.email) + " (" + esc(S.roleLabel()) + "). Last saved by " + esc(S.lastBy || "—") + "." : "Data stays in this browser. Configure Supabase in js/config.js to share it."}</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" data-act="export-json">Export JSON</button><label class="btn ghost sm need-admin" style="cursor:pointer">Import JSON<input type="file" id="imp" accept=".json" style="display:none"></label><button class="btn danger sm need-admin" data-act="reset">Reset to blank</button></div>
         </div>
       </div>
@@ -503,7 +504,7 @@
     const list = (id) => $("#" + id).value.split(",").map(x => x.trim()).filter(Boolean);
     s.channels = list("l-ch"); s.sourcers = list("l-so"); s.lossReasons = list("l-lr");
     const yearChanged = s.goalYear !== db().settings.goalYear;
-    S.setPath("settings", s, "Settings saved", true); toast("Settings saved"); if (yearChanged) S.refreshFpa(); render();
+    S.setPath("settings", s, "Settings saved", true); S.saveBonus(b); toast("Settings saved"); if (yearChanged) S.refreshFpa(); render();
   }
   function download(name, text) { showText(name, text); }
   function exportCsv() {
@@ -518,6 +519,7 @@
   function applyRole() {
     document.body.classList.toggle("ro", !S.canEdit());
     document.body.classList.toggle("not-admin", !S.isAdmin());
+    $$(".nav a").forEach(a => { a.style.display = S.canSee(a.dataset.r) ? "" : "none"; });
   }
   function syncLabel() {
     const el = $("#sync"); if (!el) return;
@@ -527,7 +529,7 @@
   }
   function sidebarUser() {
     const box = $("#who-box");
-    if (S.mode === "cloud") box.innerHTML = `<div>${esc(S.email)}</div><div class="dim">${esc(S.role)}</div><button class="btn ghost sm" style="margin-top:6px" data-act="sign-out">Sign out</button>`;
+    if (S.mode === "cloud") box.innerHTML = `<div>${esc(S.email)}</div><div class="dim">${esc(S.roleLabel())}</div><button class="btn ghost sm" style="margin-top:6px" data-act="sign-out">Sign out</button>`;
     else { box.innerHTML = `Editing as<select id="who">${opts(S.db.settings.sourcers, S.user)}</select>`; $("#who").onchange = (e) => { S.setUser(e.target.value); toast("Editing as " + e.target.value); }; }
   }
   function start() {

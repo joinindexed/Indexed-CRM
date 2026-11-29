@@ -74,6 +74,14 @@
       const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_roles?user_id=eq.${encodeURIComponent(userId)}&select=role`);
       if (!r.ok) return null; const a = await r.json(); return (a[0] && a[0].role) || null;
     },
+    async bonus() {
+      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_bonus?id=eq.1&select=data`);
+      if (!r.ok) return null; const a = await r.json(); return (a[0] && a[0].data && a[0].data.retention) ? a[0].data : null;
+    },
+    async putBonus(data) {
+      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_bonus?id=eq.1`, { method: "PATCH", headers: { "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ data }) });
+      return r.ok;
+    },
     async booked(year) {
       const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/fpa_booked?month=like.${year}-*&select=client,entity,month,amount,synced_at&order=client,month`);
       if (!r.ok) throw new Error("HTTP " + r.status);
@@ -92,6 +100,12 @@
   }
   const isEmptyDoc = (d) => !d || !d.settings || !Array.isArray(d.deals);
 
+  /* Roles. admin = super admin (everything). sales = everything except Settings. ops = everything except Settings
+   * and the Scorecard. The bonus plan is kept out of the shared row (table crm_bonus, readable by admin and sales
+   * only), and the database refuses settings changes from anyone but an admin. */
+  const ROLE_LABEL = { admin: "Super admin", sales: "Sales", ops: "Operations" };
+  const SCREENS = { scorecard: ["admin", "sales"], setup: ["admin"] };
+
   const Store = {
     mode: hasCloud ? "cloud" : "local",
     hasCloud, Auth,
@@ -102,8 +116,29 @@
     listeners: [], statusListeners: [],
 
     get backend() { return { name: this.mode === "cloud" ? "Indexed Supabase (shared)" : "This browser only" }; },
-    canEdit() { return this.role === "admin" || this.role === "editor"; },
+    canEdit() { return ["admin", "sales", "ops"].includes(this.role); },
     isAdmin() { return this.role === "admin"; },
+    canSee(screen) { return !SCREENS[screen] || SCREENS[screen].includes(this.role); },
+    roleLabel() { return ROLE_LABEL[this.role] || this.role; },
+    bonus: null,
+    /* Cloud docs never carry the bonus plan; put back the one this user may see (a blank plan for ops). */
+    _hydrate(data) {
+      const d = clone(data);
+      if (this.mode === "cloud" && d && d.settings) d.settings.bonus = clone(this.bonus || root.SEED.settings.bonus);
+      return d;
+    },
+    _strip(data) {
+      if (this.mode === "cloud" && data && data.settings) { const { bonus, ...rest } = data.settings; data.settings = rest; }
+      return data;
+    },
+    async saveBonus(b) {
+      if (this.mode !== "cloud") return true;
+      if (!this.isAdmin()) return false;
+      this.bonus = clone(b);
+      const ok = await Cloud.putBonus(b);
+      if (!ok) this._setStatus("error", "Bonus plan not saved");
+      return ok;
+    },
     onChange(f) { this.listeners.push(f); },
     onStatus(f) { this.statusListeners.push(f); },
     _emit() { this.listeners.forEach(f => f(this.db)); },
@@ -125,11 +160,12 @@
       try {
         this.role = await Cloud.role(Auth.user.id);
         if (!this.role) return "norole";
+        if (this.canSee("scorecard")) this.bonus = await Cloud.bonus();
         const row = await Cloud.get();
         this._seenAt = row.updated_at; this.lastBy = row.updated_by;
         this.needsSeed = isEmptyDoc(row.data);
         this._base = this.needsSeed ? clone(root.SEED) : row.data;
-        this.db = clone(this._base);
+        this.db = this._hydrate(this._base);
         this._setStatus(this.needsSeed ? "empty" : "synced");
         this.refreshFpa();
         this._poll = setInterval(() => this.pull(), 20000);
@@ -189,10 +225,10 @@
       if (!this._guard(adminOnly)) return false;
       this._do({ kind: "setPath", path, value }); if (label) this.log(path.split(".")[0], "-", "update", label); return true;
     },
-    reset() { if (!this._guard(true)) return; this._do({ kind: "replace", db: root.SEED }); this.log("system", "-", "reset", "Reset to starting data"); this.needsSeed = false; this.refreshFpa(); },
+    reset() { if (!this._guard(true)) return; this._do({ kind: "replace", db: root.SEED }); this.saveBonus(root.SEED.settings.bonus); this.log("system", "-", "reset", "Reset to starting data"); this.needsSeed = false; this.refreshFpa(); },
     seed() { return this.reset(); },
     export() { return JSON.stringify(this.db, null, 2); },
-    import(json) { if (!this._guard(true)) return; const d = JSON.parse(json); if (isEmptyDoc(d)) throw new Error("Not an Indexed CRM export"); this._do({ kind: "replace", db: d }); this.log("system", "-", "import", "Data imported"); this.needsSeed = false; this.refreshFpa(); },
+    import(json) { if (!this._guard(true)) return; const d = JSON.parse(json); if (isEmptyDoc(d)) throw new Error("Not an Indexed CRM export"); if (d.settings.bonus && d.settings.bonus.retention) this.saveBonus(d.settings.bonus); else d.settings.bonus = clone(this.db.settings.bonus); this._do({ kind: "replace", db: d }); this.log("system", "-", "import", "Data imported"); this.needsSeed = false; this.refreshFpa(); },
 
     /* ---------- save / sync ---------- */
     persist() {
@@ -205,7 +241,7 @@
       if (this._saving) { await this._saving; return this.flush(); }
       this._saving = (async () => {
         for (let attempt = 0; attempt < 4 && this._ops.length; attempt++) {
-          const sending = this._ops.length, data = clone(this.db);
+          const sending = this._ops.length, data = this._strip(clone(this.db));
           if (data.fpa && data.fpa.live) data.fpa = { live: false, syncedAt: data.fpa.syncedAt, source: "Snapshot of live FP&A", rows: data.fpa.rows.filter(r => r.accountId).map(({ accountId, month, amount }) => ({ accountId, month, amount })) };
           let res;
           try { res = await Cloud.put(data, this._seenAt); } catch (e) { res = { status: "error", msg: "Offline" }; }
@@ -219,7 +255,7 @@
             const row = await Cloud.get();
             const fpa = this.db.fpa;
             this._seenAt = row.updated_at; this.lastBy = row.updated_by; this._base = row.data;
-            this.db = this._ops.reduce((d, op) => applyOp(d, op), clone(isEmptyDoc(row.data) ? root.SEED : row.data));
+            this.db = this._ops.reduce((d, op) => applyOp(d, op), this._hydrate(isEmptyDoc(row.data) ? root.SEED : row.data));
             if (fpa && fpa.live) this.db.fpa = fpa;
             this._emit(); continue;
           }
@@ -240,7 +276,8 @@
         const fpa = this.db.fpa;
         this._seenAt = row.updated_at; this.lastBy = row.updated_by; this._base = row.data;
         this.needsSeed = isEmptyDoc(row.data);
-        this.db = clone(this.needsSeed ? root.SEED : row.data);
+        if (this.canSee("scorecard")) { const b = await Cloud.bonus(); if (b) this.bonus = b; }
+        this.db = this._hydrate(this.needsSeed ? root.SEED : row.data);
         if (fpa && fpa.live) this.db.fpa = fpa;
         this._setStatus(this.needsSeed ? "empty" : "synced");
         this._emit();
