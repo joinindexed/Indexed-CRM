@@ -5,6 +5,8 @@
  * Leave both empty to run in local (this-browser) mode.
  */
 window.CRM_CONFIG = {
+  // The "Pipeline - Live Tracker" Google Sheet (pipeline input, synced with the CRM). Linked from the Pipeline screen.
+  pipelineSheetUrl: "https://docs.google.com/spreadsheets/d/1UNFmL5HcUxuTSVds7jKH6BYaj7a5V2PLO-aORPUsxlQ/edit",
   supabaseUrl: "https://ycucwzfnoilnuxpqhbsu.supabase.co",
   anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InljdWN3emZub2lsbnV4cHFoYnN1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5NDg2NjEsImV4cCI6MjExMTUyNDY2MX0.JWue9lOpSE-m74mluB5XSEMfRWgWIOx0ViYz9AVtO7U"
 };

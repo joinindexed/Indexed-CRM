@@ -282,6 +282,8 @@ function tab(name, head) {
   sh.getDataRange().clearDataValidations();
   sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#0A0A0A').setFontColor('#FFFFFF').setWrap(true);
   sh.setFrozenRows(1);
+  // Filter buttons on every header, so any column can be sorted or filtered from the sheet.
+  if (!sh.getFilter()) sh.getRange(1, 1, sh.getMaxRows(), head.length).createFilter();
   return sh;
 }
 function put(sh, rows, width) { if (rows.length) sh.getRange(2, 1, rows.length, width).setValues(rows); }

@@ -116,18 +116,19 @@
     const tot = rows.reduce((a, d) => a + C.inYear(d, y), 0), totW = rows.reduce((a, d) => a + C.inYear(d, y) * C.stage(db(), d.stage).prob, 0);
     const th = (k, l, r) => `<th class="${r ? "r" : ""}" data-sort="${k}">${l}${ui.sort.key === k ? (ui.sort.dir > 0 ? " ↑" : " ↓") : ""}</th>`;
     return `<div class="table-wrap"><table><thead><tr>
-      ${th("account", "Client")}${th("type", "Type")}${th("existing", "New / existing")}${th("channel", "Channel")}${th("sourcer", "Sourcer")}${th("stage", "Stage")}
-      ${th("mrr", "MRR", 1)}${th("tcv", "Contract value", 1)}${th("inYear", y + " value", 1)}${th("weighted", "Weighted", 1)}${compact ? "" : th("close", "Close")}${compact ? "" : `<th>Next step</th>`}
+      ${th("ref", "Deal ID")}${th("account", "Client")}${th("type", "Type")}${th("existing", "New / existing")}${th("channel", "Channel")}${th("sourcer", "Sourcer")}${th("owner", "Owner")}${th("stage", "Stage")}
+      ${th("mrr", "MRR", 1)}${th("tcv", "Contract value", 1)}${th("inYear", y + " value", 1)}${th("weighted", "Weighted", 1)}${compact ? "" : th("close", "Close")}${compact ? "" : th("next", "Next step")}
     </tr></thead><tbody>${rows.map(d => {
       const a = acct(d.accountId), iy = C.inYear(d, y);
       return `<tr class="click" data-deal="${d.id}">
-        <td><b>${esc(a.name)}</b><div class="note">${d.ref ? esc(d.ref) + " · " : ""}${esc(d.name.replace(a.name, "").replace(/^\s*[—-]\s*/, "") || d.name)}</div></td>
-        <td>${typeTag(d.type)}</td><td>${d.type === "New" ? "New" : "Existing"}</td><td>${esc(d.channel)}</td><td>${esc(d.sourcer)}</td><td>${stageTag(d)}</td>
+        <td class="num note" style="white-space:nowrap">${esc(d.ref || "—")}</td>
+        <td style="min-width:170px"><b>${esc(a.name)}</b><div class="note">${esc(d.name.replace(a.name, "").replace(/^\s*[—-]\s*/, "") || d.name)}</div></td>
+        <td>${typeTag(d.type)}</td><td>${d.type === "New" ? "New" : "Existing"}</td><td>${esc(d.channel)}</td><td>${esc(d.sourcer)}</td><td>${esc(d.owner || "")}</td><td>${stageTag(d)}</td>
         <td class="r num">${d.mrr ? f(d.mrr) : (d.oneTime ? `<span class="note">one-time</span>` : "—")}</td><td class="r num">${f(C.tcv(d))}</td>
         <td class="r num"><b>${f(iy)}</b></td><td class="r num">${f(iy * C.stage(db(), d.stage).prob)}</td>
         ${compact ? "" : `<td>${fdate(d.closeDate)}</td><td>${nextStepCell(d)}</td>`}
       </tr>`;
-    }).join("")}</tbody><tfoot><tr><td colspan="8">${rows.length} deals</td><td class="r num">${f(tot)}</td><td class="r num">${f(totW)}</td>${compact ? "" : "<td></td><td></td>"}</tr></tfoot></table></div>`;
+    }).join("")}</tbody><tfoot><tr><td colspan="10">${rows.length} deals</td><td class="r num">${f(tot)}</td><td class="r num">${f(totW)}</td>${compact ? "" : "<td></td><td></td>"}</tr></tfoot></table></div>`;
   }
 
   /* ---------- 2. Pipeline ---------- */
@@ -138,22 +139,30 @@
       (p.status === "all" || (p.status === "open" ? C.isOpen(dl) : p.status === "won" ? dl.stage === 6 : dl.stage === 7)) &&
       (!q || (dl.name + " " + acct(dl.accountId).name + " " + (dl.notes || "")).toLowerCase().includes(q)));
     const key = {
+      ref: dl => { const m = String(dl.ref || "").match(/(\d+)$/); return m ? +m[1] : ""; }, owner: dl => dl.owner || "", next: dl => C.isOpen(dl) ? (dl.nextStepDate || "") : "",
       account: dl => acct(dl.accountId).name, type: dl => dl.type, existing: dl => dl.type === "New" ? 0 : 1, channel: dl => dl.channel, sourcer: dl => dl.sourcer,
       stage: dl => dl.stage, mrr: dl => +dl.mrr || 0, tcv: C.tcv, inYear: dl => C.inYear(dl, y), weighted: dl => C.inYear(dl, y) * C.stage(d, dl.stage).prob, close: dl => dl.closeDate || ""
     }[ui.sort.key] || (dl => C.inYear(dl, y));
-    rows.sort((a, b) => { const x = key(a), z = key(b); return (x > z ? 1 : x < z ? -1 : 0) * ui.sort.dir; });
+    const blank = (v) => v === "" || v == null;
+    rows.sort((a, b) => { const x = key(a), z = key(b); if (blank(x) !== blank(z)) return blank(x) ? 1 : -1; return (x > z ? 1 : x < z ? -1 : 0) * ui.sort.dir; });
     return rows;
   }
+  const SORTS = [["inYear", "2027 value"], ["weighted", "Weighted"], ["tcv", "Contract value"], ["mrr", "MRR"], ["stage", "Stage"], ["close", "Expected close"],
+    ["next", "Next step date"], ["account", "Client"], ["ref", "Deal ID"], ["type", "Type"], ["existing", "New / existing"], ["channel", "Channel"], ["sourcer", "Sourcer"], ["owner", "Owner"]];
+  // Money and stage: largest first. Text, IDs and dates: A→Z / earliest first.
+  const defaultDir = (k) => ["inYear", "weighted", "tcv", "mrr", "stage"].includes(k) ? -1 : 1;
   function viewPipeline() {
     const s = db().settings, p = ui.pipeFilter;
     return `<div class="page-head"><div><div class="eyebrow">Pipeline</div><h1>Every deal, one table</h1><p>Renewals and upsells of the book, plus new business. Drag cards in board view to change stage.</p></div>
-      <div style="display:flex;gap:10px"><div class="seg"><button data-view="table" class="${ui.pipeView === "table" ? "on" : ""}">Table</button><button data-view="board" class="${ui.pipeView === "board" ? "on" : ""}">Board</button></div><button class="btn" data-act="new-deal">Add deal →</button></div></div>
+      <div style="display:flex;gap:10px"><div class="seg"><button data-view="table" class="${ui.pipeView === "table" ? "on" : ""}">Table</button><button data-view="board" class="${ui.pipeView === "board" ? "on" : ""}">Board</button></div>${(window.CRM_CONFIG || {}).pipelineSheetUrl ? `<a class="btn ghost" href="${esc(window.CRM_CONFIG.pipelineSheetUrl)}" target="_blank" rel="noopener">Pipeline tracker ↗</a>` : ""}<button class="btn" data-act="new-deal">Add deal →</button></div></div>
       <div class="toolbar">
         <input id="pq" placeholder="Search deals" value="${esc(p.q)}">
         <select id="pstatus">${opts([{ v: "open", l: "Open" }, { v: "won", l: "Won" }, { v: "lost", l: "Lost" }, { v: "all", l: "All" }], p.status)}</select>
         <select id="ptype">${opts(s.dealTypes, p.type, "All types")}</select>
         <select id="pchannel">${opts(s.channels, p.channel, "All channels")}</select>
         <select id="psourcer">${opts(s.sourcers, p.sourcer, "All sourcers")}</select>
+        <select id="psort" title="Sort by">${opts(SORTS.map(x => ({ v: x[0], l: "Sort: " + (x[0] === "inYear" ? s.goalYear + " value" : x[1]) })), ui.sort.key)}</select>
+        <button class="btn ghost sm" data-act="sort-dir" title="Change direction">${ui.sort.dir > 0 ? "↑ Ascending" : "↓ Descending"}</button>
         <span class="spacer"></span><button class="btn ghost sm" data-act="export-csv">Export CSV</button>
       </div>
       <div id="pipe-body">${ui.pipeView === "table" ? pipelineTable(filteredDeals()) : board()}</div>`;
@@ -516,6 +525,7 @@
       const p = ui.pipeFilter, rer = () => { $("#pipe-body").innerHTML = ui.pipeView === "table" ? pipelineTable(filteredDeals()) : board(); bindRows(); bindBoard(); };
       $("#pq").addEventListener("input", e => { p.q = e.target.value; rer(); });
       [["pstatus", "status"], ["ptype", "type"], ["pchannel", "channel"], ["psourcer", "sourcer"]].forEach(([id, k]) => $("#" + id).addEventListener("change", e => { p[k] = e.target.value; rer(); }));
+      $("#psort").addEventListener("change", e => { ui.sort = { key: e.target.value, dir: defaultDir(e.target.value) }; render(); });
       $$("[data-view]").forEach(b => b.onclick = () => { ui.pipeView = b.dataset.view; render(); });
       bindBoard();
     },
@@ -529,7 +539,7 @@
   };
   function bindRows() {
     $$("[data-deal]").forEach(r => { if (r.classList.contains("card")) return; r.onclick = () => dealForm(db().deals.find(x => x.id === r.dataset.deal)); });
-    $$("th[data-sort]").forEach(th => th.onclick = (e) => { e.stopPropagation(); const k = th.dataset.sort; ui.sort = { key: k, dir: ui.sort.key === k ? -ui.sort.dir : -1 }; render(); });
+    $$("th[data-sort]").forEach(th => th.onclick = (e) => { e.stopPropagation(); const k = th.dataset.sort; ui.sort = { key: k, dir: ui.sort.key === k ? -ui.sort.dir : defaultDir(k) }; render(); });
   }
   function bindBoard() {
     $$(".card").forEach(c => {
@@ -570,6 +580,7 @@
     if (a === "sign-out") S.signOut();
     if (a === "fpa-import") { try { const rows = JSON.parse($("#fpa-json").value); if (!Array.isArray(rows)) throw new Error("Expected an array"); S.setPath("fpa", { syncedAt: today(), source: "Pasted snapshot", rows }, rows.length + " FP&A rows pasted", true); render(); toast("FP&A snapshot replaced"); } catch (err) { say("Invalid JSON: " + err.message); } }
     if (a === "save-settings") saveSettings();
+    if (a === "sort-dir") { ui.sort = { key: ui.sort.key, dir: -ui.sort.dir }; render(); }
     if (a === "team-add") teamAdd();
     if (a === "team-reset") ask(`Give ${t.dataset.email} a new temporary password? Their current one stops working.`, async () => {
       try { const r = await S.team("reset_password", { user_id: t.dataset.id }); S.log("team", t.dataset.id, "update", `${t.dataset.email} password reset`); credentials(t.dataset.email, r.password, `New password for ${t.dataset.email}`); } catch (e) { toast(e.message); }
