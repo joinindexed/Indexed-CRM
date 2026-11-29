@@ -156,7 +156,7 @@
           live: true, syncedAt: last ? last.slice(0, 10) : "", syncedAtFull: last, source: "Indexed FP&A AR pipeline, copied hourly",
           rows: rows.map(r => { const k = norm(r.client), a = accts.find(x => x.keys.includes(k)); return { accountId: a ? a.id : null, client: r.client, entity: r.entity, month: r.month, amount: Number(r.amount) || 0 }; })
         };
-        this.fpaLive = rows.length > 0; this.fpaError = rows.length ? "" : "No FP&A data yet. Run the sync job (GitHub > Actions > Sync FP&A booked revenue).";
+        this.fpaLive = rows.length > 0; this.fpaError = rows.length ? "" : "No FP&A data yet. The hourly sync (Supabase pg_cron job crm-sync-fpa) has not run; check crm_private.sync_log.";
       } catch (e) { this.fpaLive = false; this.fpaError = e.message; }
       this._emit();
     },

@@ -40,17 +40,17 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
   | `editor` | Deals, accounts, contacts, activity, inputs |
   | `viewer` | Read only |
 
-- **FP&A booked revenue is copied in every hour.** A GitHub Action (`.github/workflows/sync-fpa.yml` → `scripts/sync-fpa.mjs`) reads the FP&A AR pipeline and writes per-client, per-month totals into the CRM's `fpa_booked` table.
-  - The FP&A service key exists only as a GitHub secret.
-  - CRM users see those totals and nothing else from FP&A.
-  - Clients are matched to CRM accounts by each account's "Name in FP&A / Xero" field.
+- **FP&A booked revenue is copied in every hour, inside Supabase.** A `pg_cron` job in the CRM project (`crm-sync-fpa`, at :17) calls one read-only FP&A function, `crm_export_booked(token)`, and refreshes the `fpa_booked` table.
+  - The CRM holds only FP&A's public anon key plus a shared token, never an FP&A service key.
+  - FP&A stores just the token's hash. To cut the link, drop that one function in FP&A.
+  - Each run is logged in `crm_private.sync_log`.
 - **Updates from other people** appear within about 20 seconds.
 
 ## Go live (one time)
 
 ### 1. Create the CRM's Supabase project
 
-1. supabase.com → **New project**. Name it `indexed-crm`, use the same organisation as FP&A, and pick region **Mumbai (ap-south-1)**. The free tier is enough.
+1. Project `indexed-crm` (ref `ycucwzfnoilnuxpqhbsu`, Mumbai) already exists in the Indexed organisation.
 2. **SQL Editor** → paste `supabase/crm.sql` → **Run**.
 3. **Authentication → Sign In / Providers → Email** → turn **off** "Allow new users to sign up".
 4. **Authentication → Users → Add user → Create new user**. Do this for each person, with "Auto Confirm User" ticked.
@@ -61,22 +61,15 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
    on conflict (user_id) do update set role = excluded.role;
    ```
    Use `'editor'` or `'viewer'` for others.
-6. **Project Settings → API**. Copy the **Project URL** and the **anon public** key into `js/config.js`, then commit and push.
+6. `js/config.js` already points at the CRM project: `ycucwzfnoilnuxpqhbsu`, Mumbai.
 
 ### 2. Connect the hourly FP&A copy
 
-Go to GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**, and add these four:
+1. Generate a random token, for example with `openssl rand -hex 32`.
+2. Put it into `supabase/fpa-link-fpa-side.sql` and run that file in the **FP&A** project.
+3. Put the same token, plus FP&A's anon key, into `supabase/fpa-link-crm-side.sql` and run that file in the **CRM** project. It schedules the hourly job and runs the first copy straight away.
 
-| Secret | Where it comes from |
-|---|---|
-| `FPA_SUPABASE_URL` | FP&A project → Project Settings → API → Project URL |
-| `FPA_SERVICE_KEY` | FP&A project → Project Settings → API → `service_role` key |
-| `CRM_SUPABASE_URL` | CRM project → Project URL |
-| `CRM_SERVICE_KEY` | CRM project → `service_role` key |
-
-Then go to **Actions → Sync FP&A booked revenue → Run workflow** to do the first copy. After that it runs every hour at :17.
-
-The script only *reads* FP&A. Service keys go **only** in these secrets, never in `js/config.js`.
+Never commit the filled-in copies: they contain the token.
 
 ### 3. Turn on GitHub Pages
 
@@ -98,7 +91,7 @@ node build.js --demo               # dist/demo.html: offline demo with the start
 
 ## Roadmap
 
-1. ~~Shared backend~~ and ~~FP&A link~~: done (separate Supabase project with an hourly FP&A copy).
+1. ~~Shared backend~~ and ~~FP&A link~~: done (separate Supabase project, hourly FP&A copy via pg_cron).
 2. **MCP server.** Tools like `get_goal`, `list_deals`, `upsert_deal`, `log_activity`, running on Railway with the service key next to `indexed-fpa-mcp`, so Claude and the Indexed brain can read and write.
 3. **Inputs automation.** Automate each channel once its source is defined: outbound inboxes, LinkedIn, the Upwork tracker, ads, content analytics.
 4. **Weekly digest to Slack.** Goal progress, movement, overdue next steps.
