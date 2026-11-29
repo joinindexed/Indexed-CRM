@@ -24,14 +24,15 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
 - **Every open deal needs a next step and date.** Deals without one show up under "Needs attention".
 - **Every change goes into the audit trail.** Each entry records who made the change, when, and the field-level before and after.
 
-## How it's built (same stack as FP&A)
+## How it's built
 
-- **Front end:** a static site served from GitHub Pages, with no build step and no framework.
-- **Backend:** the **Indexed Supabase project** that FP&A already uses. People sign in with their **FP&A email and password**.
-- **Shared row:** all CRM data sits in one row, `public.crm_data` (id = 1), the same pattern as FP&A's `forecast_data`.
-  - Saves only go through if the row hasn't changed since you loaded it (checked on `updated_at`).
-  - If two people save at once, the second save re-reads the row, re-applies its own changes on top, and saves again. Nobody's edit is lost.
-- **Roles** (`public.crm_roles`):
+- **Front end:** a static site on GitHub Pages, with no build step.
+- **Backend:** the CRM's **own Supabase project**, separate from FP&A.
+  - CRM logins exist only in that project. Nobody gets an FP&A account or FP&A access through the CRM.
+- **Shared row:** all CRM data lives in one row, `public.crm_data`.
+  - Saves only go through if the row hasn't changed since you loaded it.
+  - If two people save at the same moment, the second save re-reads the row, replays its own changes on top, and saves again. Nobody's edit is lost.
+- **Roles** live in `public.crm_roles` and are enforced by row-level security:
 
   | Role | Can do |
   |---|---|
@@ -39,55 +40,56 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
   | `editor` | Deals, accounts, contacts, activity, inputs |
   | `viewer` | Read only |
 
-  Row-level security enforces these on the server, not just in the browser.
-- **Live FP&A link:** booked revenue is read from `forecast_data.ar_fcst` through the `crm_fpa_booked(year)` function, every time the CRM loads.
-  - CRM users see per-client booked totals without getting access to FP&A's cash, P&L or AP.
-  - Clients are matched to CRM accounts by the "Name in FP&A / Xero" field.
-- **Polling:** other people's changes appear within about 20 seconds.
+- **FP&A booked revenue is copied in every hour.** A GitHub Action (`.github/workflows/sync-fpa.yml` → `scripts/sync-fpa.mjs`) reads the FP&A AR pipeline and writes per-client, per-month totals into the CRM's `fpa_booked` table.
+  - The FP&A service key exists only as a GitHub secret.
+  - CRM users see those totals and nothing else from FP&A.
+  - Clients are matched to CRM accounts by each account's "Name in FP&A / Xero" field.
+- **Updates from other people** appear within about 20 seconds.
 
 ## Go live (one time)
 
-### 1. Put it on GitHub
+### 1. Create the CRM's Supabase project
 
-Create an empty repo at https://github.com/new. Owner: **joinindexed**. Name: **indexed-crm**. Leave README, .gitignore and licence unticked. Then, in this folder:
-
-```bash
-git remote add origin https://github.com/joinindexed/indexed-crm.git
-git branch -M main
-git push -u origin main
-```
-
-If you have the GitHub CLI, this one command does the same thing: `gh repo create joinindexed/indexed-crm --public --source=. --push`
-
-Then turn on Pages: repo → **Settings → Pages → Deploy from a branch → `main` / `(root)` → Save**. The site goes live at **https://joinindexed.github.io/indexed-crm/** within a minute or two.
-
-The repo holds **no client data**:
-
-- `data/starting-data.json` is git-ignored.
-- The Supabase anon key in `js/config.js` is the same public key FP&A ships. Access is controlled by row-level security, so the repo can be public, like FP&A's.
-
-### 2. Set up Supabase
-
-1. Supabase dashboard (the FP&A project) → **SQL Editor** → paste `supabase/crm.sql` → **Run**. It is safe to run again.
-2. Give people access:
+1. supabase.com → **New project**. Name it `indexed-crm`, use the same organisation as FP&A, and pick region **Mumbai (ap-south-1)**. The free tier is enough.
+2. **SQL Editor** → paste `supabase/crm.sql` → **Run**.
+3. **Authentication → Sign In / Providers → Email** → turn **off** "Allow new users to sign up".
+4. **Authentication → Users → Add user → Create new user**. Do this for each person, with "Auto Confirm User" ticked.
+5. Give each person a role in the SQL Editor:
    ```sql
    insert into public.crm_roles (user_id, email, role)
    select id, email, 'admin' from auth.users where email = 'karan@joinindexed.com'
    on conflict (user_id) do update set role = excluded.role;
    ```
-   Run it again with `'editor'` for Anjan and Anirban. Anyone without an FP&A login: **Authentication → Users → Invite** first.
+   Use `'editor'` or `'viewer'` for others.
+6. **Project Settings → API**. Copy the **Project URL** and the **anon public** key into `js/config.js`, then commit and push.
 
-### 3. Load the data
+### 2. Connect the hourly FP&A copy
 
-1. Open the site and sign in as an admin. It will say the shared CRM is empty.
-2. Go to **Settings → Import JSON** and pick `data/starting-data.json`.
+Go to GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**, and add these four:
 
-That file holds the 29 Nov snapshot: 14 accounts, 19 deals, Anirban's plan and the opening book. After the import, booked revenue switches to the live FP&A read.
+| Secret | Where it comes from |
+|---|---|
+| `FPA_SUPABASE_URL` | FP&A project → Project Settings → API → Project URL |
+| `FPA_SERVICE_KEY` | FP&A project → Project Settings → API → `service_role` key |
+| `CRM_SUPABASE_URL` | CRM project → Project URL |
+| `CRM_SERVICE_KEY` | CRM project → `service_role` key |
+
+Then go to **Actions → Sync FP&A booked revenue → Run workflow** to do the first copy. After that it runs every hour at :17.
+
+The script only *reads* FP&A. Service keys go **only** in these secrets, never in `js/config.js`.
+
+### 3. Turn on GitHub Pages
+
+Go to repo → **Settings → Pages → Deploy from a branch → `main` / `(root)` → Save**. The site is then at https://joinindexed.github.io/Indexed-CRM/.
+
+### 4. Load the data
+
+Sign in as an admin, go to **Settings → Import JSON**, and pick `data/starting-data.json`. That file isn't in git.
 
 ## Local development
 
 ```bash
-python3 -m http.server 8080        # open http://localhost:8080 (signs in against Supabase)
+python3 -m http.server 8080        # open http://localhost:8080 (signs in against the CRM project)
 node build.js                      # dist/index.html: single-file production build
 node build.js --demo               # dist/demo.html: offline demo with the starting data inlined
 ```
@@ -96,7 +98,7 @@ node build.js --demo               # dist/demo.html: offline demo with the start
 
 ## Roadmap
 
-1. ~~Shared backend~~ and ~~live FP&A link~~: done (Supabase).
+1. ~~Shared backend~~ and ~~FP&A link~~: done (separate Supabase project with an hourly FP&A copy).
 2. **MCP server.** Tools like `get_goal`, `list_deals`, `upsert_deal`, `log_activity`, running on Railway with the service key next to `indexed-fpa-mcp`, so Claude and the Indexed brain can read and write.
 3. **Inputs automation.** Automate each channel once its source is defined: outbound inboxes, LinkedIn, the Upwork tracker, ads, content analytics.
 4. **Weekly digest to Slack.** Goal progress, movement, overdue next steps.

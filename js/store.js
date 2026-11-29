@@ -1,7 +1,7 @@
 /* Indexed CRM — storage.
  *
  * Two backends behind one interface:
- *  - "cloud": the Indexed Supabase project (same as FP&A). One shared row public.crm_data (id = 1) holds the whole
+ *  - "cloud": the CRM's own Supabase project (separate from FP&A; FP&A booked revenue arrives via an hourly copy). One shared row public.crm_data (id = 1) holds the whole
  *    document. Every save is a PATCH conditional on the updated_at we last read, so two people saving at once can't
  *    overwrite each other: the loser re-reads the row, replays its own pending changes on top, and saves again.
  *  - "local": this browser only (no config, or offline demo).
@@ -14,7 +14,7 @@
   const cfg = root.CRM_CONFIG || {};
   const hasCloud = !!(cfg.supabaseUrl && cfg.anonKey);
 
-  /* ---------- auth (Supabase GoTrue over fetch, same approach as the FP&A portal) ---------- */
+  /* ---------- auth (Supabase GoTrue over fetch) ---------- */
   const Auth = {
     token: null, refresh: null, user: null, expiresAt: 0,
     hdr(extra) { return Object.assign({ apikey: cfg.anonKey, Authorization: "Bearer " + (this.token || cfg.anonKey) }, extra || {}); },
@@ -75,7 +75,7 @@
       if (!r.ok) return null; const a = await r.json(); return (a[0] && a[0].role) || null;
     },
     async booked(year) {
-      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/rpc/crm_fpa_booked`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ p_year: year }) });
+      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/fpa_booked?month=like.${year}-*&select=client,entity,month,amount,synced_at&order=client,month`);
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     }
@@ -151,11 +151,12 @@
         const rows = await Cloud.booked(this.db.settings.goalYear);
         const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
         const accts = this.db.accounts.map(a => ({ id: a.id, keys: [a.fpaClient, a.name].filter(Boolean).map(norm) }));
+        const last = rows.reduce((m, r) => r.synced_at > m ? r.synced_at : m, "");
         this.db.fpa = {
-          live: true, syncedAt: new Date().toISOString().slice(0, 10), source: "Indexed FP&A — AR pipeline (live)",
+          live: true, syncedAt: last ? last.slice(0, 10) : "", syncedAtFull: last, source: "Indexed FP&A AR pipeline, copied hourly",
           rows: rows.map(r => { const k = norm(r.client), a = accts.find(x => x.keys.includes(k)); return { accountId: a ? a.id : null, client: r.client, entity: r.entity, month: r.month, amount: Number(r.amount) || 0 }; })
         };
-        this.fpaLive = true; this.fpaError = "";
+        this.fpaLive = rows.length > 0; this.fpaError = rows.length ? "" : "No FP&A data yet. Run the sync job (GitHub > Actions > Sync FP&A booked revenue).";
       } catch (e) { this.fpaLive = false; this.fpaError = e.message; }
       this._emit();
     },

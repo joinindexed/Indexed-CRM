@@ -293,10 +293,10 @@
         </div></div>
       </div>
       <div class="section grid g2">
-        <div class="panel accent"><div class="eyebrow">FP&A link · ${S.fpaLive ? "live" : "snapshot"}</div>
-          <p style="margin:0 0 8px">Booked ${s.goalYear}: <b class="teal num">${f(booked.fpa)}</b> from ${d.fpa.rows.length} FP&A rows · ${S.fpaLive ? "read live " : "synced "}${fdate(d.fpa.syncedAt)}</p>
-          <p class="note">${S.fpaLive ? "Read straight from the FP&A AR pipeline (invoice month in " + s.goalYear + ", USD) every time the CRM loads." : esc(d.fpa.source || "") + (S.fpaError ? " · live read failed: " + esc(S.fpaError) : "")} Won deals count as "won, not yet in FP&A" until you tick "In FP&A" on the deal, so revenue is never counted twice.</p>
-          ${S.mode === "cloud" ? `<button class="btn ghost sm" data-act="fpa-refresh">Refresh from FP&A</button>` : ""}
+        <div class="panel accent"><div class="eyebrow">FP&A link · ${S.fpaLive ? "hourly copy" : "snapshot"}</div>
+          <p style="margin:0 0 8px">Booked ${s.goalYear}: <b class="teal num">${f(booked.fpa)}</b> from ${d.fpa.rows.length} FP&A rows · ${S.fpaLive ? "copied " : "synced "}${fdate(d.fpa.syncedAt)}</p>
+          <p class="note">${S.mode === "cloud" ? "Copied from the FP&A AR pipeline every hour (invoice month in " + s.goalYear + ", USD). Last copy: " + (d.fpa.syncedAtFull ? esc(new Date(d.fpa.syncedAtFull).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })) : "none") + "." + (S.fpaError ? " " + esc(S.fpaError) : "") : esc(d.fpa.source || "")} Won deals count as "won, not yet in FP&A" until you tick "In FP&A" on the deal, so revenue is never counted twice.</p>
+          ${S.mode === "cloud" ? `<button class="btn ghost sm" data-act="fpa-refresh">Reload FP&A copy</button>` : ""}
           ${(() => { const um = {}; d.fpa.rows.filter(r => !r.accountId).forEach(r => um[r.client] = (um[r.client] || 0) + r.amount); const ks = Object.keys(um); return ks.length ? `<div class="eyebrow" style="margin-top:14px">FP&A clients not matched to an account (still counted in booked)</div>${ks.map(k => `<div class="list-row"><div><b>${esc(k)}</b><div class="note">${f(um[k])}</div></div><div style="display:flex;gap:6px" class="need-admin"><select style="width:200px">${opts(d.accounts.map(a => ({ v: a.id, l: a.name })), "", "Map to account…")}</select><button class="btn ghost sm" data-act="map-fpa" data-client="${esc(k)}">Map</button></div></div>`).join("")}` : ""; })()}
           ${S.mode === "local" ? `<textarea id="fpa-json" style="margin-top:10px" placeholder='[{"accountId":"a-client","month":"2027-02","amount":5000}]'></textarea><div style="margin-top:8px"><button class="btn ghost sm" data-act="fpa-import">Replace FP&A snapshot</button></div>` : ""}
         </div>
@@ -541,7 +541,7 @@
   function authScreen(msg) {
     const a = $("#auth"); $(".shell").style.display = "none"; a.style.display = "flex";
     a.innerHTML = `<form class="modal" style="max-width:420px" id="auth-form"><div class="logo" style="padding:0 0 4px">INDEXED</div><div class="logo-sub" style="padding:0 0 20px">Revenue CRM</div>
-      <h2>Sign in</h2><p class="note" style="margin-top:-6px">Use your Indexed FP&A login.</p>
+      <h2>Sign in</h2><p class="note" style="margin-top:-6px">Use your Indexed CRM login. Ask Karan if you need one.</p>
       <div class="form" style="grid-template-columns:1fr"><label class="f">Email<input id="a-email" type="email" autocomplete="username" required></label><label class="f">Password<input id="a-pass" type="password" autocomplete="current-password" required></label></div>
       <div class="merr warnbox" style="display:${msg ? "block" : "none"};margin-top:14px">${esc(msg || "")}</div>
       <div class="modal-foot"><button type="button" class="btn ghost" id="a-local">Offline demo</button><button class="btn" id="a-go">Sign in →</button></div></form>`;
@@ -556,7 +556,7 @@
     const r = await S.initCloud();
     if (r === "ok") return start();
     if (r === "norole") return authScreen("Signed in as " + S.email + ", but you don't have CRM access yet. Ask an admin to add you to crm_roles.");
-    if (r === "setup") return authScreen("The CRM tables aren't set up in Supabase yet. An admin runs supabase/crm.sql once (see README).");
+    if (r === "setup") return authScreen("The CRM database isn't set up yet. An admin runs supabase/crm.sql once in the CRM's Supabase project (see README).");
     authScreen("Couldn't reach Supabase (" + (S.error || "network") + "). Try again, or use the offline demo.");
   }
   (async () => {
