@@ -70,7 +70,9 @@
     </div>
 
     <div class="section"><div class="eyebrow">The numbers Anjan watches</div>
-      <div class="grid g4">
+      <div class="grid g3">
+        ${(() => { const paying = d.accounts.filter(a => a.status === "Active" && (+a.mrr || 0) > 0), mrr = paying.reduce((s, a) => s + (+a.mrr || 0), 0);
+          return stat("MRR today", f(mrr), `${paying.length} paying clients · current monthly run-rate`, true) + stat("Annualised (MRR × 12)", f(mrr * 12), "What today's book is worth over a year at current MRR"); })()}
         ${stat("1 · Contracted", f(g.booked.total), `${C.pct(g.pct)} of ${fk(g.goal)}`, true)}
         ${stat("2 · Renewal value of book", f(g.pipeline.renewal.raw), `${g.pipeline.renewal.n} open renewals · weighted ${fk(g.pipeline.renewal.weighted)}`)}
         ${stat("3 · Upsell / projects", f(g.pipeline.expansion.raw), `${g.pipeline.expansion.n} open · weighted ${fk(g.pipeline.expansion.weighted)}`)}
