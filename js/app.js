@@ -118,18 +118,18 @@
     if (!rows.length) return `<div class="panel empty">No deals match.</div>`;
     const tot = rows.reduce((a, d) => a + C.inYear(d, y), 0), totW = rows.reduce((a, d) => a + C.inYear(d, y) * C.stage(db(), d.stage).prob, 0);
     const th = (k, l, r) => `<th class="${r ? "r" : ""}" data-sort="${k}">${l}${ui.sort.key === k ? (ui.sort.dir > 0 ? " ↑" : " ↓") : ""}</th>`;
-    return `<div class="table-wrap"><table><thead><tr>
+    return `<div class="table-wrap"><table class="pipe"><thead><tr>
       ${th("ref", "Deal ID")}${th("account", "Client")}${th("type", "Type")}${th("existing", "New / existing")}${th("channel", "Channel")}${th("sourcer", "Sourcer")}${th("owner", "Owner")}${th("stage", "Stage")}
       ${th("mrr", "MRR", 1)}${th("tcv", "Contract value", 1)}${th("inYear", y + " value", 1)}${th("weighted", "Weighted", 1)}${compact ? "" : th("close", "Close")}${compact ? "" : th("next", "Next step")}
     </tr></thead><tbody>${rows.map(d => {
       const a = acct(d.accountId), iy = C.inYear(d, y);
       return `<tr class="click" data-deal="${d.id}">
-        <td class="num note" style="white-space:nowrap">${esc(d.ref || "—")}</td>
-        <td style="min-width:170px"><b>${esc(a.name)}</b><div class="note">${esc(d.name.replace(a.name, "").replace(/^\s*[—-]\s*/, "") || d.name)}</div></td>
+        <td class="num note">${esc(d.ref || "—")}</td>
+        <td class="client"><b>${esc(a.name)}</b><div class="note">${esc(d.name.replace(a.name, "").replace(/^\s*[—-]\s*/, "") || d.name)}</div></td>
         <td>${typeTag(d.type)}</td><td>${d.type === "New" ? "New" : "Existing"}</td><td>${esc(d.channel)}</td><td>${esc(d.sourcer)}</td><td>${esc(d.owner || "")}</td><td>${stageTag(d)}</td>
         <td class="r num">${d.mrr ? f(d.mrr) : (d.oneTime ? `<span class="note">one-time</span>` : "—")}</td><td class="r num">${f(C.tcv(d))}</td>
         <td class="r num"><b>${f(iy)}</b></td><td class="r num">${f(iy * C.stage(db(), d.stage).prob)}</td>
-        ${compact ? "" : `<td>${fdate(d.closeDate)}</td><td>${nextStepCell(d)}</td>`}
+        ${compact ? "" : `<td>${fdate(d.closeDate)}</td><td class="next">${nextStepCell(d)}</td>`}
       </tr>`;
     }).join("")}</tbody><tfoot><tr><td colspan="10">${rows.length} deals</td><td class="r num">${f(tot)}</td><td class="r num">${f(totW)}</td>${compact ? "" : "<td></td><td></td>"}</tr></tfoot></table></div>`;
   }

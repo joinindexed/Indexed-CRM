@@ -89,6 +89,17 @@ td { padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.05); vertic
 tr:last-child td { border-bottom: none; }
 tbody tr:hover { background: rgba(255,255,255,0.025); }
 tr.click { cursor: pointer; }
+/* Pipeline table: short columns never wrap; client and next step get room; the table scrolls sideways
+   instead of squashing, with Deal ID + Client pinned on the left. */
+table.pipe { width: max-content; min-width: 100%; }
+table.pipe th, table.pipe td { white-space: nowrap; }
+table.pipe td.client { white-space: normal; min-width: 240px; max-width: 300px; }
+table.pipe td.client b { white-space: nowrap; }
+table.pipe td.next { white-space: normal; min-width: 240px; max-width: 320px; }
+table.pipe th:nth-child(1), table.pipe td:nth-child(1) { position: sticky; left: 0; width: 104px; min-width: 104px; z-index: 1; background: linear-gradient(var(--panel), var(--panel)), var(--canvas); }
+table.pipe th:nth-child(2), table.pipe td:nth-child(2) { position: sticky; left: 104px; z-index: 1; background: linear-gradient(var(--panel), var(--panel)), var(--canvas); box-shadow: 1px 0 0 var(--panel-border); }
+table.pipe tfoot td:nth-child(1) { position: static; }
+table.pipe tbody tr:hover td:nth-child(-n+2) { background: linear-gradient(rgba(255,255,255,0.065), rgba(255,255,255,0.065)), var(--canvas); }
 tfoot td { font-weight: 700; border-top: 1px solid var(--panel-border); }
 
 /* Tags */
