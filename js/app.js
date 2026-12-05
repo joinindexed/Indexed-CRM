@@ -56,35 +56,31 @@
     const nb = C.newBusiness(d), ret = C.retention(d);
     const covCls = g.coverageRaw >= 2 ? "good" : g.coverageRaw >= 1 ? "warn" : "poor";
     return `
-    <div class="page-head"><div><div class="eyebrow">Command Centre</div><h1>${y} revenue goal</h1><p>Contracted = FP&A revenue scheduled in ${y} by service month (copied ${fdate(d.fpa.syncedAt)}). Pipeline is valued on ${y} revenue only.</p></div>
+    <div class="page-head"><div><div class="eyebrow">Command Centre</div><h1>${y} revenue goal</h1><p>GAAP revenue ${y} = revenue recognised in ${y}, from FP&A invoices by service month (copied ${fdate(d.fpa.syncedAt)}). Pipeline is valued on ${y} revenue only. Definitions: <a href="#glossary">Glossary</a>.</p></div>
       <div><button class="btn" data-act="new-deal">Add deal →</button></div></div>
 
     ${S.needsSeed ? `<div class="warnbox" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span>The shared CRM is empty. ${S.isAdmin() ? "Import the starting-data file in Settings, or start from a blank template." : "An admin needs to load the starting data."}</span>${S.isAdmin() ? `<span style="display:flex;gap:8px"><a class="btn ghost sm" href="#setup">Import in Settings →</a><button class="btn sm" data-act="seed">Start blank</button></span>` : ""}</div>` : ""}
     <div class="panel accent goal">
       <div class="goal-top">
-        <div><div class="eyebrow">Contracted ${y} revenue</div><div class="goal-num num"><span class="teal">${fk(g.booked.total)}</span> <span class="of">/ ${fk(g.goal)}</span></div></div>
+        <div><div class="eyebrow">GAAP revenue ${y}</div><div class="goal-num num"><span class="teal">${fk(g.booked.total)}</span> <span class="of">/ ${fk(g.goal)}</span></div></div>
         <div style="text-align:right"><div class="eyebrow">To go</div><div class="goal-num num" style="font-size:40px">${fk(g.gap)}</div></div>
       </div>
       <div class="bar"><span class="b-booked" style="width:${bBooked}%"></span><span class="b-pending" style="left:${bBooked}%;width:${bPend}%"></span></div>
-      <div class="legend"><span><i style="background:var(--teal)"></i>Contracted in FP&A ${f(g.booked.fpa)}</span><span><i style="background:var(--teal);opacity:.55"></i>Won, not yet in FP&A ${f(g.booked.wonPending)}</span><span class="dim">Open pipeline ${f(g.pipeline.raw)} (${y} value, not yet won)</span><span class="spacer"></span><span>${C.pct(g.pct)} of goal</span></div>
+      <div class="legend"><span><i style="background:var(--teal)"></i>In FP&A ${f(g.booked.fpa)}</span><span><i style="background:var(--teal);opacity:.55"></i>Won, not yet in FP&A ${f(g.booked.wonPending)}</span><span class="dim">Open pipeline ${f(g.pipeline.raw)} (${y} value, not yet won)</span><span class="spacer"></span><span>${C.pct(g.pct)} of goal</span></div>
     </div>
 
-    <div class="section"><div class="eyebrow">The numbers Anjan watches</div>
-      <div class="grid g3">
-        ${(() => { const paying = d.accounts.filter(a => a.status === "Active" && (+a.mrr || 0) > 0), mrr = paying.reduce((s, a) => s + (+a.mrr || 0), 0);
-          return stat("MRR today", f(mrr), `${paying.length} paying clients · current monthly run-rate`, true) + stat("Annualised (MRR × 12)", f(mrr * 12), "What today's book is worth over a year at current MRR"); })()}
-        ${stat("Contracted " + y, f(g.booked.total), `Signed and in FP&A for ${y} · ${C.pct(g.pct)} of ${fk(g.goal)}`, true)}
-        ${stat("Open renewal pipeline", f(g.pipeline.renewal.raw), `${g.pipeline.renewal.n} open renewal deal${g.pipeline.renewal.n === 1 ? "" : "s"} · ${y} value`)}
-        ${stat("Open upsell / expansion pipeline", f(g.pipeline.expansion.raw), `${g.pipeline.expansion.n} open upsell and project deal${g.pipeline.expansion.n === 1 ? "" : "s"} · ${y} value`)}
-        ${stat("Open new business pipeline", f(g.pipeline.newbiz.raw), `${g.pipeline.newbiz.n} open new-logo deal${g.pipeline.newbiz.n === 1 ? "" : "s"} · ${y} value`)}
+    <div class="section"><div class="eyebrow">Key numbers</div>
+      <div class="grid g4">
+        ${(() => { const paying = d.accounts.filter(a => a.status === "Active" && (+a.mrr || 0) > 0), mrr = paying.reduce((s, a) => s + (+a.mrr || 0), 0), cr = C.contractedRemaining(d);
+          return stat("GAAP revenue " + y, f(g.booked.total), `Recognised in ${y} · ${C.pct(g.pct)} of ${fk(g.goal)}`, true)
+            + stat("Gap to goal " + y, f(g.gap), `${fk(g.goal)} goal minus GAAP revenue ${y}`)
+            + stat("MRR today", f(mrr), `${paying.length} paying clients`, true)
+            + stat("ARR (MRR × 12)", f(mrr * 12), "Today's MRR over a year, if nothing changes")
+            + stat("Contracted revenue", f(cr.total), `Still to bill on signed contracts · ${cr.clients} active clients`)
+            + stat("Open renewal pipeline", f(g.pipeline.renewal.raw), `${g.pipeline.renewal.n} open deal${g.pipeline.renewal.n === 1 ? "" : "s"} · ${y} value`)
+            + stat("Open upsell / expansion pipeline", f(g.pipeline.expansion.raw), `${g.pipeline.expansion.n} open deal${g.pipeline.expansion.n === 1 ? "" : "s"} · ${y} value`)
+            + stat("Open new business pipeline", f(g.pipeline.newbiz.raw), `${g.pipeline.newbiz.n} open deal${g.pipeline.newbiz.n === 1 ? "" : "s"} · ${y} value`); })()}
       </div></div>
-
-    <div class="section grid g4">
-      ${stat("Gap to goal", f(g.gap), "Goal minus contracted")}
-      ${stat("Pipeline coverage", `<span class="tag" style="font-size:22px;padding:0 10px;border:none;background:none"><span class="dot ${covCls}"></span>${isFinite(g.coverageRaw) ? g.coverageRaw.toFixed(2) + "×" : "—"}</span>`, "Open pipeline ÷ gap to goal")}
-      ${stat("Total open pipeline", f(g.pipeline.raw), `${y} value of every open deal`)}
-      ${stat("Still to find", f(g.shortfallRaw), g.shortfallRaw > 0 ? "Even if every open deal closes" : "Covered if every open deal closes")}
-    </div>
 
     <div class="section grid ${S.canSee("scorecard") ? "g2" : ""}">
       <div class="panel"><div class="eyebrow">Forecast categories · ${y} revenue</div>
@@ -202,7 +198,7 @@
         ${filtered ? `<button class="btn ghost sm" data-act="acct-clear">Clear</button>` : ""}
         <span class="spacer"></span><span class="note">${rows.length} of ${d.accounts.length} accounts${filtered ? " · active MRR shown " + f(shownMrr) : ""}</span></div>
       ${rows.length ? "" : `<div class="panel empty">No accounts match these filters.</div>`}
-      <div class="table-wrap" style="${rows.length ? "" : "display:none"}"><table><thead><tr><th>Account</th><th>Status</th><th>Entity</th><th>ICP</th><th>Owner</th><th class="r">MRR</th><th class="r">Contracted ${y}</th><th>Contract end</th><th>Contracts</th><th class="r">Open deals</th><th class="r">Open ${y} value</th></tr></thead><tbody>
+      <div class="table-wrap" style="${rows.length ? "" : "display:none"}"><table><thead><tr><th>Account</th><th>Status</th><th>Entity</th><th>ICP</th><th>Owner</th><th class="r">MRR</th><th class="r">GAAP revenue ${y}</th><th>Contract end</th><th>Contracts</th><th class="r">Open deals</th><th class="r">Open ${y} value</th></tr></thead><tbody>
       ${rows.map(a => {
         const open = d.deals.filter(x => x.accountId === a.id && C.isOpen(x)), ov = open.reduce((s, x) => s + C.inYear(x, y), 0);
         const days = a.contractEnd ? C.daysBetween(today(), a.contractEnd) : null;
@@ -229,10 +225,11 @@
     const fee = cs.filter(isCurrent).reduce((s, c) => s + (+c.monthlyFee || 0), 0);
     const mismatch = a.status === "Active" && fee && Math.abs(fee - (+a.mrr || 0)) > 1;
     return `${mismatch ? `<div class="warnbox" style="margin:10px 0">Current contracts add up to ${f(fee)}/month; the account's MRR is ${f(a.mrr)}. Check which is right.</div>` : ""}
-      <div class="table-wrap" style="border:none;background:none"><table><thead><tr><th>Contract</th><th>Entity</th><th class="r">Monthly fee</th><th>Start</th><th>End</th><th>Status</th><th>Note</th><th></th></tr></thead><tbody>
+      <div class="table-wrap" style="border:none;background:none"><table><thead><tr><th>Contract</th><th>Entity</th><th class="r">Monthly fee</th><th class="r">One-time</th><th>Start</th><th>End</th><th>Status</th><th class="r">Still to bill</th><th>Note</th><th></th></tr></thead><tbody>
       ${cs.map(c => `<tr><td><a href="${esc(c.url)}" target="_blank" rel="noopener"><b>${esc(c.title || "Contract")}</b> ↗</a></td><td>${esc(c.entity || "—")}</td>
-        <td class="r num">${c.monthlyFee ? f(c.monthlyFee) : "—"}</td><td>${fdate(c.start)}</td><td>${fdate(c.end)}</td>
+        <td class="r num">${c.monthlyFee ? f(c.monthlyFee) : "—"}</td><td class="r num">${c.oneTime ? f(c.oneTime) : "—"}</td><td>${fdate(c.start)}</td><td>${fdate(c.end)}</td>
         <td><span class="tag"><span class="dot ${isCurrent(c) ? "good" : cStatus(c) === "Upcoming" ? "teal" : "mute"}"></span>${cStatus(c)}</span>${c.signed === false ? ` <span class="tag"><span class="dot warn"></span>Unsigned</span>` : ""}</td>
+        <td class="r num">${(() => { if (a.status !== "Active" || cStatus(c) === "Ended") return "—"; const r = C.contractRemaining(c, a.contractEnd); return r ? f(r.value) : `<span class="note">needs dates</span>`; })()}</td>
         <td class="note" style="max-width:320px">${esc(c.note || "")}</td><td><button class="btn ghost sm" data-act="edit-contract" data-account="${a.id}" data-id="${c.id}">Edit</button></td></tr>`).join("")}
       </tbody></table></div>`;
   }
@@ -245,13 +242,14 @@
       <label class="f full">Title<input id="m-title" value="${esc(c.title)}" placeholder="e.g. FY 2027 Service Agreement (signed)"></label>
       <label class="f">Entity<select id="m-entity">${opts([{ v: "BH", l: "Braveheart (BH)" }, { v: "BC", l: "Bravecore (BC)" }], c.entity)}</select></label>
       <label class="f">Monthly fee (USD)<input id="m-fee" type="number" value="${c.monthlyFee || 0}"></label>
+      <label class="f">One-time fee (USD)<input id="m-one" type="number" value="${c.oneTime || 0}"></label>
       <label class="f">Start<input id="m-start" type="date" value="${c.start || ""}"></label>
       <label class="f">End<input id="m-end" type="date" value="${c.end || ""}"></label>
       <label class="f full" style="flex-direction:row;align-items:center;gap:8px"><input id="m-signed" type="checkbox" ${c.signed !== false ? "checked" : ""}> Signed</label>
       <label class="f full">Note<input id="m-note" value="${esc(c.note || "")}" placeholder="What it covers"></label></div>`,
       (bg) => {
         const url = val(bg, "m-url"); if (!/^https?:\/\//i.test(url)) { say("Paste the full link, starting with https://"); return false; }
-        const rec = { ...c, url, title: val(bg, "m-title") || "Contract", entity: val(bg, "m-entity"), monthlyFee: +val(bg, "m-fee") || 0, start: val(bg, "m-start"), end: val(bg, "m-end"), signed: val(bg, "m-signed"), note: val(bg, "m-note") };
+        const rec = { ...c, url, title: val(bg, "m-title") || "Contract", entity: val(bg, "m-entity"), monthlyFee: +val(bg, "m-fee") || 0, oneTime: +val(bg, "m-one") || 0, start: val(bg, "m-start"), end: val(bg, "m-end"), signed: val(bg, "m-signed"), note: val(bg, "m-note") };
         const list = (a.contracts || []).filter(x => x.id !== c.id).concat(rec);
         save(list); toast(isNew ? "Contract linked" : "Contract updated");
       }, isNew ? null : () => save((a.contracts || []).filter(x => x.id !== c.id)));
@@ -266,7 +264,7 @@
     const open = deals.filter(C.isOpen);
     return `<div class="page-head"><div><div class="eyebrow"><a href="#accounts" class="dim">Accounts</a> / ${esc(a.status)}</div><h1>${esc(a.name)}</h1><p>${esc(a.industry || "")} ${a.website ? `· <a href="https://${esc(a.website)}" target="_blank">${esc(a.website)} ↗</a>` : ""}</p></div>
       <div style="display:flex;gap:10px"><button class="btn ghost" data-act="edit-account" data-id="${a.id}">Edit</button><button class="btn" data-act="new-deal" data-account="${a.id}">Add deal →</button></div></div>
-      <div class="grid g4">${stat("MRR", a.mrr ? f(a.mrr) : "—", a.entity === "BC" ? "Bravecore" : "Braveheart", true)}${stat("Contracted " + y, f(fpaRows.reduce((s, r) => s + r.amount, 0)), fpaRows.length + " invoices in FP&A")}${stat("Contract end", fdate(a.contractEnd), a.contractEnd ? C.daysBetween(today(), a.contractEnd) + " days" : "")}${stat("Open pipeline " + y, f(open.reduce((s, x) => s + C.inYear(x, y), 0)), open.length + " open deals")}</div>
+      <div class="grid g4">${stat("MRR", a.mrr ? f(a.mrr) : "—", a.entity === "BC" ? "Bravecore" : "Braveheart", true)}${stat("GAAP revenue " + y, f(fpaRows.reduce((s, r) => s + r.amount, 0)), fpaRows.length + " invoices in FP&A")}${stat("Contract end", fdate(a.contractEnd), a.contractEnd ? C.daysBetween(today(), a.contractEnd) + " days" : "")}${stat("Open pipeline " + y, f(open.reduce((s, x) => s + C.inYear(x, y), 0)), open.length + " open deals")}</div>
       <div class="section grid g2">
         <div class="panel"><div class="eyebrow">Details</div><div class="kv"><div>Owner</div><div>${esc(a.owner || "—")}</div><div>ICP fit</div><div>${a.icp ? "Yes" : "No"}</div><div>Entity</div><div>${a.entity}</div><div>Renewal</div><div>${(() => { const r = C.autoRenewal(a); return r ? esc(C.renewalText(r, fdate)) + ". Renewals aren't counted as contracted until signed." : "Fixed term: ends on the contract end date (no auto-renewal)"; })()}</div><div>Notes</div><div>${esc(a.notes || "—")}</div></div></div>
         <div class="panel"><div style="display:flex;justify-content:space-between"><div class="eyebrow">Contacts</div><button class="btn ghost sm" data-act="new-contact" data-account="${a.id}">Add</button></div>
@@ -281,7 +279,7 @@
           ${acts.length ? acts.map(x => `<div class="list-row" style="align-items:flex-start"><div><span class="tag">${esc(x.type)}</span> <span class="note">${fdate(x.date)} · ${esc(x.by)}</span><div style="margin-top:4px">${esc(x.note)}</div></div></div>`).join("") : `<div class="empty">No activity logged.</div>`}
         </div>
         <div class="panel"><div class="eyebrow">FP&A · ${y} invoices</div>
-          ${fpaRows.length ? fpaRows.map(r => `<div class="list-row"><span>${r.month}</span><span class="num">${f(r.amount)}</span></div>`).join("") : `<div class="empty">Nothing contracted in FP&A for ${y}.</div>`}
+          ${fpaRows.length ? fpaRows.map(r => `<div class="list-row"><span>${r.month}</span><span class="num">${f(r.amount)}</span></div>`).join("") : `<div class="empty">No ${y} invoices in FP&A.</div>`}
         </div>
       </div>`;
   }
@@ -364,10 +362,10 @@
       </div>
       <div class="section grid g2">
         <div class="panel accent"><div class="eyebrow">FP&A link · ${S.fpaLive ? "hourly copy" : "snapshot"}</div>
-          <p style="margin:0 0 8px">Contracted ${s.goalYear}: <b class="teal num">${f(booked.fpa)}</b> from ${d.fpa.rows.length} FP&A rows · ${S.fpaLive ? "copied " : "synced "}${fdate(d.fpa.syncedAt)}</p>
-          <p class="note">${S.mode === "cloud" ? "Contracted revenue = every FP&A AR pipeline row (signed retainers and projects, Draft or invoiced) whose service month is in " + s.goalYear + ", in USD. Retainers are billed in the month of service, so invoice month = service month = P&L month. Copied from FP&A every hour. Last copy: " + (d.fpa.syncedAtFull ? esc(new Date(d.fpa.syncedAtFull).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })) : "none") + "." + (S.fpaError ? " " + esc(S.fpaError) : "") : esc(d.fpa.source || "")} Won deals count as "won, not yet in FP&A" until you tick "In FP&A" on the deal, so revenue is never counted twice.</p>
+          <p style="margin:0 0 8px">GAAP revenue ${s.goalYear}: <b class="teal num">${f(booked.fpa)}</b> from ${d.fpa.rows.length} FP&A rows · ${S.fpaLive ? "copied " : "synced "}${fdate(d.fpa.syncedAt)}</p>
+          <p class="note">${S.mode === "cloud" ? "GAAP revenue = every FP&A AR pipeline row (signed retainers and projects, Draft or invoiced) whose service month is in " + s.goalYear + ", in USD. Retainers are billed in the month of service, so invoice month = service month = P&L month. Copied from FP&A every hour. Last copy: " + (d.fpa.syncedAtFull ? esc(new Date(d.fpa.syncedAtFull).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })) : "none") + "." + (S.fpaError ? " " + esc(S.fpaError) : "") : esc(d.fpa.source || "")} Won deals count as "won, not yet in FP&A" until you tick "In FP&A" on the deal, so revenue is never counted twice.</p>
           ${S.mode === "cloud" ? `<button class="btn ghost sm" data-act="fpa-refresh">Reload FP&A copy</button>` : ""}
-          ${(() => { const um = {}; d.fpa.rows.filter(r => !r.accountId).forEach(r => um[r.client] = (um[r.client] || 0) + r.amount); const ks = Object.keys(um); return ks.length ? `<div class="eyebrow" style="margin-top:14px">FP&A clients not matched to an account (still counted in contracted)</div>${ks.map(k => `<div class="list-row"><div><b>${esc(k)}</b><div class="note">${f(um[k])}</div></div><div style="display:flex;gap:6px" class="need-admin"><select style="width:200px">${opts(d.accounts.map(a => ({ v: a.id, l: a.name })), "", "Map to account…")}</select><button class="btn ghost sm" data-act="map-fpa" data-client="${esc(k)}">Map</button></div></div>`).join("")}` : ""; })()}
+          ${(() => { const um = {}; d.fpa.rows.filter(r => !r.accountId).forEach(r => um[r.client] = (um[r.client] || 0) + r.amount); const ks = Object.keys(um); return ks.length ? `<div class="eyebrow" style="margin-top:14px">FP&A clients not matched to an account (still counted in GAAP revenue)</div>${ks.map(k => `<div class="list-row"><div><b>${esc(k)}</b><div class="note">${f(um[k])}</div></div><div style="display:flex;gap:6px" class="need-admin"><select style="width:200px">${opts(d.accounts.map(a => ({ v: a.id, l: a.name })), "", "Map to account…")}</select><button class="btn ghost sm" data-act="map-fpa" data-client="${esc(k)}">Map</button></div></div>`).join("")}` : ""; })()}
           ${S.mode === "local" ? `<textarea id="fpa-json" style="margin-top:10px" placeholder='[{"accountId":"a-client","month":"2027-02","amount":5000}]'></textarea><div style="margin-top:8px"><button class="btn ghost sm" data-act="fpa-import">Replace FP&A snapshot</button></div>` : ""}
         </div>
         <div class="panel"><div class="eyebrow">Data</div>
@@ -466,26 +464,14 @@
   }
   function glossary(y) {
     const terms = [
-      ["MRR (monthly recurring revenue)", "The monthly retainer fees of all active clients today, from each account's MRR in Accounts. One-time and project fees are not included. Churned clients count as 0."],
-      ["Annualised / ARR", "MRR × 12. A run-rate: what today's book of retainers is worth over a year if nothing changes. It is not a forecast and ignores contract end dates."],
-      ["Contracted revenue", `Revenue we have signed for ${y}: every invoice in the FP&A AR pipeline (retainers and projects, draft or invoiced) whose month is in ${y}, in USD, copied from FP&A every hour. Plus any Won deal not yet in FP&A. Once it is in FP&A, the deal is ticked "In FP&A" so it is never counted twice.`],
-      ["Won, not yet in FP&A", `Deals at 6 · Won whose invoices have not been added to FP&A yet. Counted at their ${y} value until they are.`],
-      ["Open pipeline", `Deals at stages 1 to 5 (not Won, not Lost), valued at the revenue they would bring in ${y} if won. Split three ways:`],
-      ["Open renewal pipeline", "Open deals of type Renewal: an existing client extending or re-signing."],
-      ["Open upsell / expansion pipeline", "Open deals of type Upsell or Project: more work from an existing client."],
-      ["Open new business pipeline", "Open deals of type New: a client we don't work with yet."],
-      [`${y} value`, `The part of a deal's revenue that falls in ${y}: MRR for each month of the term inside ${y}, plus the one-time fee if the deal starts in ${y}. Revenue start = the month of the deal's first invoice.`],
-      ["Contract value", "The whole deal: MRR × term (months) + one-time fee."],
-      ["Gap to goal", `Revenue goal minus contracted revenue for ${y}.`],
-      ["Pipeline coverage", "Open pipeline ÷ gap to goal. 1× means the open pipeline exactly fills the gap if every deal closes; aim for 2× or more."],
-      ["Still to find", "Gap left even if every open deal closes. That is the new pipeline we still need to create."],
-      ["Weighted value", "Deal value × the stage's win % (Settings → Stages). Shown on the Pipeline page and used by the Scorecard; not shown on the Command Centre."],
-      ["Stages", "1 Lead contacted · 2 Meeting booked · 3 Meeting conducted · 4 Proposal sent · 5 Negotiating / signing · 6 Won (signed by both sides) · 7 Lost (needs a loss reason)."],
-      ["Renewal radar", "Active clients whose contract ends in the next N days (Settings), flagged when no renewal deal is open."],
-      ["Auto-renewal / rolls monthly", "The contract continues by itself unless notice is given. Shown in Needs attention with the notice deadline. Nothing counts as contracted until it is signed or in FP&A."],
-      ["Deal ID", "Indexed-###, given automatically and permanent. It links the pipeline sheet, the CRM and the audit trail."],
+      ["MRR", ["Monthly retainer fees of all active clients today.", "One-time and project fees are not included.", "Churned clients count as zero."]],
+      ["ARR", ["MRR × 12: what today's MRR adds up to over a year if nothing changes."]],
+      ["Contracted revenue", ["Revenue still to be billed under the signed contracts of active clients.", "Monthly fee × months left on the contract (from this month to the contract end), plus one-time fees not yet billed.", "Example: a 24-month contract at $10K a month, signed 2 months ago, has $220K of contracted revenue left."]],
+      [`GAAP revenue ${y}`, [`Revenue recognised in ${y}: every ${y} invoice in FP&A (signed retainers and projects), plus Won deals not yet in FP&A.`]],
+      [`Gap to goal ${y}`, [`The ${y} revenue goal minus GAAP revenue ${y}.`]],
+      ["Open pipeline", [`Deals not yet won or lost (stages 1–5), valued at the revenue they would add in ${y}.`, "Renewal: an existing client renewing. Upsell / expansion: more work from an existing client (upsells and projects). New business: a new client."]],
     ];
-    return `<div class="kv" style="grid-template-columns:minmax(180px,240px) 1fr;row-gap:10px">${terms.map(([t, d]) => `<div><b>${esc(t)}</b></div><div class="note" style="color:var(--text)">${esc(d)}</div>`).join("")}</div>`;
+    return `<div style="display:grid;grid-template-columns:minmax(160px,220px) 1fr;gap:16px 24px;font-size:14px;line-height:1.55">${terms.map(([t, ds]) => `<div><b>${esc(t)}</b></div><ul style="margin:0;padding-left:18px">${ds.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`).join("")}</div>`;
   }
 
   /* In-page replacements for alert/confirm (blocked in sandboxed frames). */

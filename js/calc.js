@@ -95,6 +95,32 @@
     const isEnd = d === last(y, m - 1), t = new Date(Date.UTC(y, m - 1 + n, 1)), ty = t.getUTCFullYear(), tm = t.getUTCMonth();
     return new Date(Date.UTC(ty, tm, isEnd ? last(ty, tm) : Math.min(d, last(ty, tm)))).toISOString().slice(0, 10);
   };
+  /* Contracted revenue = what is still to be billed on active clients' signed contracts, from the CRM only.
+   * A contract bills its monthly fee on its start day each month while that date is on or before its end
+   * (the account's contract end is used when the contract has none, e.g. a rolling contract). Months from the
+   * start of the current month onward count as remaining, plus a one-time fee whose contract starts this month or later. */
+  C.contractInvoices = (c, fallbackEnd) => {
+    const end = c.end || fallbackEnd; if (!c.start || !end) return null;
+    const out = []; for (let k = 0, dt = c.start; dt <= end && k < 240; k++, dt = C.addMonths(c.start, k)) out.push(dt);
+    return out;
+  };
+  C.contractRemaining = (c, fallbackEnd, today) => {
+    today = today || C.today(); const from = today.slice(0, 7) + "-01";
+    const inv = C.contractInvoices(c, fallbackEnd); if (!inv) return null;
+    const months = inv.filter(d => d >= from).length, one = c.start >= from ? (+c.oneTime || 0) : 0;
+    return { months, value: months * (+c.monthlyFee || 0) + one };
+  };
+  C.contractedRemaining = (db, today) => {
+    today = today || C.today(); let total = 0; const rows = [];
+    db.accounts.filter(a => a.status === "Active").forEach(a => (a.contracts || []).forEach(c => {
+      if (c.end && c.end < today.slice(0, 7) + "-01") return;
+      const r = C.contractRemaining(c, a.contractEnd, today);
+      if (!r) { rows.push({ account: a, contract: c, months: 0, value: 0, noDates: true }); return; }
+      total += r.value; rows.push({ account: a, contract: c, ...r });
+    }));
+    return { total, rows, clients: new Set(rows.filter(r => r.value > 0).map(r => r.account.id)).size };
+  };
+
   /* Renewal position of an auto-renewing / rolling contract. contractEnd is the end of the initial (or current fixed) term;
    * once it passes, the contract keeps renewing in renewTermMonths steps (1 = rolls monthly). */
   C.autoRenewal = (a, today) => {
