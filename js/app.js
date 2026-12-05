@@ -52,9 +52,9 @@
     const d = db(), g = C.goal(d), y = d.settings.goalYear;
     const fc = C.forecastByCat(d), radar = C.renewalRadar(d), stale = C.staleDeals(d), autos = C.autoRenewals(d);
     const w = (x) => Math.max(0, Math.min(100, x / g.goal * 100));
-    const bBooked = w(g.booked.fpa), bPend = w(g.booked.wonPending), bW = w(g.pipeline.weighted);
+    const bBooked = w(g.booked.fpa), bPend = w(g.booked.wonPending);
     const nb = C.newBusiness(d), ret = C.retention(d);
-    const covCls = g.coverageWeighted >= 1 ? "good" : g.coverageWeighted >= 0.6 ? "warn" : "poor";
+    const covCls = g.coverageRaw >= 2 ? "good" : g.coverageRaw >= 1 ? "warn" : "poor";
     return `
     <div class="page-head"><div><div class="eyebrow">Command Centre</div><h1>${y} revenue goal</h1><p>Contracted = FP&A revenue scheduled in ${y} by service month (copied ${fdate(d.fpa.syncedAt)}). Pipeline is valued on ${y} revenue only.</p></div>
       <div><button class="btn" data-act="new-deal">Add deal →</button></div></div>
@@ -65,25 +65,25 @@
         <div><div class="eyebrow">Contracted ${y} revenue</div><div class="goal-num num"><span class="teal">${fk(g.booked.total)}</span> <span class="of">/ ${fk(g.goal)}</span></div></div>
         <div style="text-align:right"><div class="eyebrow">To go</div><div class="goal-num num" style="font-size:40px">${fk(g.gap)}</div></div>
       </div>
-      <div class="bar"><span class="b-weighted" style="left:${bBooked + bPend}%;width:${Math.min(bW, 100 - bBooked - bPend)}%"></span><span class="b-booked" style="width:${bBooked}%"></span><span class="b-pending" style="left:${bBooked}%;width:${bPend}%"></span></div>
-      <div class="legend"><span><i style="background:var(--teal)"></i>Contracted in FP&A ${f(g.booked.fpa)}</span><span><i style="background:var(--teal);opacity:.55"></i>Won, not yet in FP&A ${f(g.booked.wonPending)}</span><span><i style="background:rgba(87,215,226,0.28)"></i>Weighted pipeline ${f(g.pipeline.weighted)}</span><span class="spacer"></span><span>${C.pct(g.pct)} of goal</span></div>
+      <div class="bar"><span class="b-booked" style="width:${bBooked}%"></span><span class="b-pending" style="left:${bBooked}%;width:${bPend}%"></span></div>
+      <div class="legend"><span><i style="background:var(--teal)"></i>Contracted in FP&A ${f(g.booked.fpa)}</span><span><i style="background:var(--teal);opacity:.55"></i>Won, not yet in FP&A ${f(g.booked.wonPending)}</span><span class="dim">Open pipeline ${f(g.pipeline.raw)} (${y} value, not yet won)</span><span class="spacer"></span><span>${C.pct(g.pct)} of goal</span></div>
     </div>
 
     <div class="section"><div class="eyebrow">The numbers Anjan watches</div>
       <div class="grid g3">
         ${(() => { const paying = d.accounts.filter(a => a.status === "Active" && (+a.mrr || 0) > 0), mrr = paying.reduce((s, a) => s + (+a.mrr || 0), 0);
           return stat("MRR today", f(mrr), `${paying.length} paying clients · current monthly run-rate`, true) + stat("Annualised (MRR × 12)", f(mrr * 12), "What today's book is worth over a year at current MRR"); })()}
-        ${stat("1 · Contracted", f(g.booked.total), `${C.pct(g.pct)} of ${fk(g.goal)}`, true)}
-        ${stat("2 · Renewal value of book", f(g.pipeline.renewal.raw), `${g.pipeline.renewal.n} open renewals · weighted ${fk(g.pipeline.renewal.weighted)}`)}
-        ${stat("3 · Upsell / projects", f(g.pipeline.expansion.raw), `${g.pipeline.expansion.n} open · weighted ${fk(g.pipeline.expansion.weighted)}`)}
-        ${stat("New business pipeline", f(g.pipeline.newbiz.raw), `${g.pipeline.newbiz.n} open · weighted ${fk(g.pipeline.newbiz.weighted)}`)}
+        ${stat("Contracted " + y, f(g.booked.total), `Signed and in FP&A for ${y} · ${C.pct(g.pct)} of ${fk(g.goal)}`, true)}
+        ${stat("Open renewal pipeline", f(g.pipeline.renewal.raw), `${g.pipeline.renewal.n} open renewal deal${g.pipeline.renewal.n === 1 ? "" : "s"} · ${y} value`)}
+        ${stat("Open upsell / expansion pipeline", f(g.pipeline.expansion.raw), `${g.pipeline.expansion.n} open upsell and project deal${g.pipeline.expansion.n === 1 ? "" : "s"} · ${y} value`)}
+        ${stat("Open new business pipeline", f(g.pipeline.newbiz.raw), `${g.pipeline.newbiz.n} open new-logo deal${g.pipeline.newbiz.n === 1 ? "" : "s"} · ${y} value`)}
       </div></div>
 
     <div class="section grid g4">
       ${stat("Gap to goal", f(g.gap), "Goal minus contracted")}
-      ${stat("Pipeline coverage", `<span class="tag" style="font-size:22px;padding:0 10px;border:none;background:none"><span class="dot ${covCls}"></span>${isFinite(g.coverageWeighted) ? g.coverageWeighted.toFixed(2) + "×" : "—"}</span>`, `Weighted · raw ${isFinite(g.coverageRaw) ? g.coverageRaw.toFixed(2) + "×" : "—"}`)}
-      ${stat("Projected " + y, f(g.projected), "Contracted + weighted pipeline")}
-      ${stat("Still to find", f(g.shortfall), g.shortfall > 0 ? "New pipeline needed beyond today's" : "Covered if pipeline converts")}
+      ${stat("Pipeline coverage", `<span class="tag" style="font-size:22px;padding:0 10px;border:none;background:none"><span class="dot ${covCls}"></span>${isFinite(g.coverageRaw) ? g.coverageRaw.toFixed(2) + "×" : "—"}</span>`, "Open pipeline ÷ gap to goal")}
+      ${stat("Total open pipeline", f(g.pipeline.raw), `${y} value of every open deal`)}
+      ${stat("Still to find", f(g.shortfallRaw), g.shortfallRaw > 0 ? "Even if every open deal closes" : "Covered if every open deal closes")}
     </div>
 
     <div class="section grid ${S.canSee("scorecard") ? "g2" : ""}">
@@ -93,7 +93,7 @@
       ${S.canSee("scorecard") ? `<div class="panel"><div class="eyebrow">${esc(d.settings.bonus.person || "Sales")} · on track to earn</div>
         ${d.settings.bonus.annualVariable ? "" : `<div class="warnbox" style="margin-bottom:10px">${S.isAdmin() ? `Enter the annual variable in <a href="#setup">Settings</a>` : "An admin needs to enter the annual variable"} to show retention payout in dollars.</div>`}
         <div class="list-row"><div><b>Retention</b><div class="note">${C.pct(ret.ratio)} of ${f(ret.opening)} opening MRR · floor ${C.pct(ret.floor)}</div></div><div class="num" style="font-weight:800;font-size:18px">${f(ret.payout)}</div></div>
-        <div class="list-row"><div><b>New business</b><div class="note">Signed ${f(nb.signed)} · with weighted pipeline ${f(nb.signed + nb.weightedOpen)}</div></div><div class="num" style="font-weight:800;font-size:18px">${f(nb.onTrack.total)}</div></div>
+        <div class="list-row"><div><b>New business</b><div class="note">Commission earned on ${f(nb.signed)} signed so far</div></div><div class="num" style="font-weight:800;font-size:18px">${f(nb.actual.total)}</div></div>
         <div style="margin-top:8px"><a href="#scorecard">Open scorecard →</a></div>
       </div>` : ""}
     </div>
@@ -120,7 +120,7 @@
     const th = (k, l, r) => `<th class="${r ? "r" : ""}" data-sort="${k}">${l}${ui.sort.key === k ? (ui.sort.dir > 0 ? " ↑" : " ↓") : ""}</th>`;
     return `<div class="table-wrap"><table class="pipe"><thead><tr>
       ${th("ref", "Deal ID")}${th("account", "Client")}${th("type", "Type")}${th("existing", "New / existing")}${th("channel", "Channel")}${th("sourcer", "Sourcer")}${th("owner", "Owner")}${th("stage", "Stage")}
-      ${th("mrr", "MRR", 1)}${th("tcv", "Contract value", 1)}${th("inYear", y + " value", 1)}${th("weighted", "Weighted", 1)}${compact ? "" : th("close", "Close")}${compact ? "" : th("next", "Next step")}
+      ${th("mrr", "MRR", 1)}${th("tcv", "Contract value", 1)}${th("inYear", y + " value", 1)}${compact ? "" : th("weighted", "Weighted", 1)}${compact ? "" : th("close", "Close")}${compact ? "" : th("next", "Next step")}
     </tr></thead><tbody>${rows.map(d => {
       const a = acct(d.accountId), iy = C.inYear(d, y);
       return `<tr class="click" data-deal="${d.id}">
@@ -128,10 +128,10 @@
         <td class="client"><b>${esc(a.name)}</b><div class="note">${esc(d.name.replace(a.name, "").replace(/^\s*[—-]\s*/, "") || d.name)}</div></td>
         <td>${typeTag(d.type)}</td><td>${d.type === "New" ? "New" : "Existing"}</td><td>${esc(d.channel)}</td><td>${esc(d.sourcer)}</td><td>${esc(d.owner || "")}</td><td>${stageTag(d)}</td>
         <td class="r num">${d.mrr ? f(d.mrr) : (d.oneTime ? `<span class="note">one-time</span>` : "—")}</td><td class="r num">${f(C.tcv(d))}</td>
-        <td class="r num"><b>${f(iy)}</b></td><td class="r num">${f(iy * C.stage(db(), d.stage).prob)}</td>
+        <td class="r num"><b>${f(iy)}</b></td>${compact ? "" : `<td class="r num">${f(iy * C.stage(db(), d.stage).prob)}</td>`}
         ${compact ? "" : `<td>${fdate(d.closeDate)}</td><td class="next">${nextStepCell(d)}</td>`}
       </tr>`;
-    }).join("")}</tbody><tfoot><tr><td colspan="10">${rows.length} deals</td><td class="r num">${f(tot)}</td><td class="r num">${f(totW)}</td>${compact ? "" : "<td></td><td></td>"}</tr></tfoot></table></div>`;
+    }).join("")}</tbody><tfoot><tr><td colspan="10">${rows.length} deals</td><td class="r num">${f(tot)}</td>${compact ? "" : `<td class="r num">${f(totW)}</td><td></td><td></td>`}</tr></tfoot></table></div>`;
   }
 
   /* ---------- 2. Pipeline ---------- */
@@ -376,6 +376,7 @@
         </div>
       </div>
       ${S.mode === "cloud" ? `<div class="section panel" id="team"><div class="eyebrow">Team · who can sign in</div><div class="empty">Loading…</div></div>` : ""}
+      <div class="section panel"><div class="eyebrow">Glossary · how the numbers are defined</div>${glossary(s.goalYear)}</div>
       <div class="section"><div class="eyebrow">Audit trail · last 50 changes</div>
         ${d.audit.length ? `<div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead><tbody>${d.audit.slice(0, 50).map(x => `<tr><td class="num">${new Date(x.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</td><td>${esc(x.by)}</td><td>${esc(x.entity)} · ${esc(x.action)}</td><td class="note">${esc(x.detail)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="panel empty">No changes yet.</div>`}
       </div>`;
@@ -456,6 +457,31 @@
       if (a !== b) return say("The two passwords don't match.");
       try { await S.changePassword(a); bg.remove(); toast("Password changed"); } catch (err) { say(err.message); }
     };
+  }
+
+  /* ---------- Glossary (end of Settings) ---------- */
+  function glossary(y) {
+    const terms = [
+      ["MRR (monthly recurring revenue)", "The monthly retainer fees of all active clients today, from each account's MRR in Accounts. One-time and project fees are not included. Churned clients count as 0."],
+      ["Annualised / ARR", "MRR × 12. A run-rate: what today's book of retainers is worth over a year if nothing changes. It is not a forecast and ignores contract end dates."],
+      ["Contracted revenue", `Revenue we have signed for ${y}: every invoice in the FP&A AR pipeline (retainers and projects, draft or invoiced) whose month is in ${y}, in USD, copied from FP&A every hour. Plus any Won deal not yet in FP&A. Once it is in FP&A, the deal is ticked "In FP&A" so it is never counted twice.`],
+      ["Won, not yet in FP&A", `Deals at 6 · Won whose invoices have not been added to FP&A yet. Counted at their ${y} value until they are.`],
+      ["Open pipeline", `Deals at stages 1 to 5 (not Won, not Lost), valued at the revenue they would bring in ${y} if won. Split three ways:`],
+      ["Open renewal pipeline", "Open deals of type Renewal: an existing client extending or re-signing."],
+      ["Open upsell / expansion pipeline", "Open deals of type Upsell or Project: more work from an existing client."],
+      ["Open new business pipeline", "Open deals of type New: a client we don't work with yet."],
+      [`${y} value`, `The part of a deal's revenue that falls in ${y}: MRR for each month of the term inside ${y}, plus the one-time fee if the deal starts in ${y}. Revenue start = the month of the deal's first invoice.`],
+      ["Contract value", "The whole deal: MRR × term (months) + one-time fee."],
+      ["Gap to goal", `Revenue goal minus contracted revenue for ${y}.`],
+      ["Pipeline coverage", "Open pipeline ÷ gap to goal. 1× means the open pipeline exactly fills the gap if every deal closes; aim for 2× or more."],
+      ["Still to find", "Gap left even if every open deal closes. That is the new pipeline we still need to create."],
+      ["Weighted value", "Deal value × the stage's win % (Settings → Stages). Shown on the Pipeline page and used by the Scorecard; not shown on the Command Centre."],
+      ["Stages", "1 Lead contacted · 2 Meeting booked · 3 Meeting conducted · 4 Proposal sent · 5 Negotiating / signing · 6 Won (signed by both sides) · 7 Lost (needs a loss reason)."],
+      ["Renewal radar", "Active clients whose contract ends in the next N days (Settings), flagged when no renewal deal is open."],
+      ["Auto-renewal / rolls monthly", "The contract continues by itself unless notice is given. Shown in Needs attention with the notice deadline. Nothing counts as contracted until it is signed or in FP&A."],
+      ["Deal ID", "Indexed-###, given automatically and permanent. It links the pipeline sheet, the CRM and the audit trail."],
+    ];
+    return `<div class="kv" style="grid-template-columns:minmax(180px,240px) 1fr;row-gap:10px">${terms.map(([t, d]) => `<div><b>${esc(t)}</b></div><div class="note" style="color:var(--text)">${esc(d)}</div>`).join("")}</div>`;
   }
 
   /* In-page replacements for alert/confirm (blocked in sandboxed frames). */

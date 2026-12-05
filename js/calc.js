@@ -81,7 +81,8 @@
       coverageRaw: gap ? p.raw / gap : Infinity,
       coverageWeighted: gap ? p.weighted / gap : Infinity,
       projected: b.total + p.weighted,
-      shortfall: Math.max(0, g - b.total - p.weighted)
+      shortfall: Math.max(0, g - b.total - p.weighted),
+      shortfallRaw: Math.max(0, g - b.total - p.raw)
     };
   };
 
