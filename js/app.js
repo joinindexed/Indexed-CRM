@@ -87,7 +87,7 @@
         ${["Commit", "Best case", "Pipeline"].map(k => `<div class="list-row"><div><b>${k}</b> <span class="note">${k === "Commit" ? "Stage 5" : k === "Best case" ? "Stage 4" : "Stages 1–3"}</span></div><div class="num" style="min-width:200px"><div class="hbar ${k === "Commit" ? "" : "white"}"><span style="width:${Math.min(100, fc[k] / Math.max(1, g.gap) * 100)}%"></span></div><div style="text-align:right;font-weight:700">${f(fc[k])}</div></div></div>`).join("")}
       </div>
       ${plans.length ? `<div class="panel"><div class="eyebrow">Bonus ${esc(String(plans[0].year))} · earned so far</div>
-        ${plans.map(p => { const r = C.planBonus(d, p); return `<div class="list-row"><div><b>${esc(p.person)}</b><div class="note">${r.ret.enabled ? `Retention ${C.pct(r.ret.ratio)} → ${f(r.ret.payout)} · ` : ""}Growth ${f(r.growth)} of ${f(r.growthTarget)} target</div></div><div class="num" style="font-weight:800;font-size:18px">${f(r.total)}</div></div>`; }).join("")}
+        ${plans.map(p => { const r = C.planBonus(d, p); return `<div class="list-row"><div><b>${esc(p.person)}</b><div class="note">${r.ret.enabled ? `Retention ${C.pct(r.ret.ratio)}${r.ret.target ? " → " + f(r.ret.payout) : ""} · ` : ""}Growth ${f(r.growth)} of ${f(r.growthTarget)} target</div></div><div class="num" style="font-weight:800;font-size:18px">${f(r.total)}</div></div>`; }).join("")}
         <div style="margin-top:8px"><a href="#scorecard">Open scorecard →</a></div>
       </div>` : ""}
     </div>
@@ -295,7 +295,7 @@
         <div style="display:flex;gap:10px">${plans.length > 1 ? `<div class="seg">${plans.map(x => `<button data-plan="${x.id}" class="${x.id === p.id ? "on" : ""}">${esc(x.person)}</button>`).join("")}</div>` : ""}${S.isAdmin() ? `<a class="btn ghost" href="#setup">Edit plans →</a>` : ""}</div></div>
       <div class="grid g4">
         ${stat("Bonus earned so far", f(r.total), `Target ${f(r.target)}${r.ret.enabled ? " · retention capped, growth uncapped" : " · uncapped"}`, true)}
-        ${ret.enabled ? stat("Retention", f(ret.payout), `${C.pct(ret.ratio)} retained · ${ret.ratio < ret.floor ? "below the " + C.pct(ret.floor) + " floor" : "pays " + C.pct(ret.factor)} of ${f(ret.target)}`) : ""}
+        ${ret.enabled ? (ret.target ? stat("Retention", f(ret.payout), `${C.pct(ret.ratio)} retained · ${ret.ratio < ret.floor ? "below the " + C.pct(ret.floor) + " floor" : "pays " + C.pct(ret.factor)} of ${f(ret.target)}`) : stat("Retention", C.pct(ret.ratio), `${f(ret.retained)} of ${f(ret.opening)} opening MRR retained · no dollar target set`)) : ""}
         ${stat("Growth", f(r.growth), `Target ${f(r.growthTarget)} · ${r.growthTarget ? C.pct(r.growth / r.growthTarget) : "—"}`)}
         ${nb.enabled ? stat("New business", f(nb.total), `${f(nb.signed)} contract value · ${nb.deals.length} deal${nb.deals.length === 1 ? "" : "s"}`) : ""}
         ${ex.enabled ? stat("Expansion", f(ex.total), `${C.pct(ex.rate)} of ${f(ex.value)} · ${ex.deals.length} deal${ex.deals.length === 1 ? "" : "s"}`) : ""}
