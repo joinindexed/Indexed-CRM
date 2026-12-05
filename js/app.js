@@ -32,7 +32,7 @@
   /* ---------- router ---------- */
   const routes = {
     "": viewCommand, "pipeline": viewPipeline, "accounts": viewAccounts, "account": viewAccount,
-    "scorecard": viewScorecard, "inputs": viewInputs, "setup": viewSettings
+    "scorecard": viewScorecard, "inputs": viewInputs, "glossary": viewGlossary, "setup": viewSettings
   };
   function render() {
     const h = location.hash.replace(/^#\/?/, "");
@@ -376,7 +376,6 @@
         </div>
       </div>
       ${S.mode === "cloud" ? `<div class="section panel" id="team"><div class="eyebrow">Team · who can sign in</div><div class="empty">Loading…</div></div>` : ""}
-      <div class="section panel"><div class="eyebrow">Glossary · how the numbers are defined</div>${glossary(s.goalYear)}</div>
       <div class="section"><div class="eyebrow">Audit trail · last 50 changes</div>
         ${d.audit.length ? `<div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead><tbody>${d.audit.slice(0, 50).map(x => `<tr><td class="num">${new Date(x.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</td><td>${esc(x.by)}</td><td>${esc(x.entity)} · ${esc(x.action)}</td><td class="note">${esc(x.detail)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="panel empty">No changes yet.</div>`}
       </div>`;
@@ -459,7 +458,12 @@
     };
   }
 
-  /* ---------- Glossary (end of Settings) ---------- */
+  /* ---------- Glossary (own tab, everyone) ---------- */
+  function viewGlossary() {
+    const y = db().settings.goalYear;
+    return `<div class="page-head"><div><div class="eyebrow">Glossary</div><h1>How the numbers are defined</h1><p>What each figure in the CRM means and where it comes from.</p></div></div>
+      <div class="panel">${glossary(y)}</div>`;
+  }
   function glossary(y) {
     const terms = [
       ["MRR (monthly recurring revenue)", "The monthly retainer fees of all active clients today, from each account's MRR in Accounts. One-time and project fees are not included. Churned clients count as 0."],
@@ -623,7 +627,7 @@
       $$("[data-stop]").forEach(l => l.addEventListener("click", e => e.stopPropagation()));
       $$("tr[data-account]").forEach(r => r.onclick = () => location.hash = "#account-" + r.dataset.account); const q = $("#aq"); q.addEventListener("input", e => { ui.acctQ = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#aq"); n.focus(); n.setSelectionRange(pos, pos); }); },
     account() { bindRows(); },
-    scorecard() {}, inputs() {},
+    scorecard() {}, inputs() {}, glossary() {},
     setup() {
       if (S.mode === "cloud" && S.isAdmin()) { renderTeam(); loadTeam(); }
       const imp = $("#imp"); imp && imp.addEventListener("change", e => { const file = e.target.files[0]; if (!file) return; file.text().then(t => { try { S.import(t); toast("Imported"); render(); } catch (err) { say(err.message); } }); });
