@@ -194,22 +194,6 @@
     });
   };
 
-  /* Retention (net revenue retention on the opening book). */
-  C.retention = (db) => {
-    const r = db.settings.bonus.retention;
-    const opening = db.openingBook.reduce((a, x) => a + x.mrr, 0);
-    const lines = db.openingBook.map(x => {
-      const a = db.accounts.find(z => z.id === x.accountId) || { name: x.accountId, status: "?", mrr: 0 };
-      const current = a.status === "Active" ? (Number(a.mrr) || 0) : 0;
-      return { account: a, opening: x.mrr, current };
-    });
-    const current = lines.reduce((a, l) => a + l.current, 0);
-    const ratio = opening ? current / opening : 0;
-    const variable = Number(db.settings.bonus.annualVariable) || 0;
-    const factor = ratio < r.floor ? 0 : Math.min(ratio, r.cap);
-    return { opening, current, ratio, factor, lines, payout: variable * r.weight * factor, max: variable * r.weight, floor: r.floor };
-  };
-
   /* Progressive commission. */
   C.slabCommission = (amount, slabs) => {
     let total = 0; const rows = [];
@@ -222,18 +206,86 @@
     return { total, rows };
   };
 
-  C.newBusiness = (db) => {
-    const nb = db.settings.bonus.newBusiness, y = String(db.settings.goalYear);
-    const credit = (d) => nb.creditSourcer === "all" || d.sourcer === nb.creditSourcer;
-    const eligible = (d) => d.type !== "Renewal" && credit(d);
-    const value = (d) => nb.basis === "signed" ? C.tcv(d) : C.inYear(d, y);
-    // Plan window: from the plan start (1 Dec 2026) to the end of the goal year.
-    const from = db.settings.bonus.retention.openingDate || (y + "-01-01"), to = y + "-12-31";
-    const won = db.deals.filter(d => { const w = d.wonAt || d.closeDate || ""; return C.isWon(d) && eligible(d) && w >= from && w <= to; });
-    const signed = won.reduce((a, d) => a + value(d), 0);
-    const open = db.deals.filter(d => C.isOpen(d) && eligible(d));
-    const weightedOpen = open.reduce((a, d) => a + value(d) * C.stage(db, d.stage).prob, 0);
-    return { signed, won, weightedOpen, actual: C.slabCommission(signed, nb.slabs), onTrack: C.slabCommission(signed + weightedOpen, nb.slabs) };
+  /* ---------- Bonus plans (Annexure D), all in USD ----------
+   * settings.bonus = { plans: [plan], clawbacks: [{ id, dealId, unbilled, exitDate, year, note }] }
+   * plan = { id, person, email, year, retention: { enabled, target, floor, cap, openingMonth, book: [{ accountId, mrr }] },
+   *          newBusiness: { enabled, sourcer, slabs }, expansion: { enabled, rate }, growthTarget } */
+  C.plans = (db) => ((db.settings.bonus && db.settings.bonus.plans) || []);
+  C.clawbacks = (db) => ((db.settings.bonus && db.settings.bonus.clawbacks) || []);
+  C.wonDate = (d) => d.wonAt || d.closeDate || "";
+
+  /* Retention: each opening-book client counts at the lower of opening and current MRR (increases are paid under
+   * expansion). Below the floor pays nil; from the floor up, payout % = retention %, capped. Current MRR is the live
+   * estimate; the final figure is December's recurring SEO invoices. */
+  C.planRetention = (db, p) => {
+    const r = p.retention || {}, book = r.book || [];
+    const lines = book.map(x => {
+      const a = db.accounts.find(z => z.id === x.accountId) || { id: x.accountId, name: x.accountId, status: "?", mrr: 0 };
+      const current = a.status === "Active" ? (Number(a.mrr) || 0) : 0;
+      return { account: a, opening: +x.mrr || 0, current, counted: Math.min(+x.mrr || 0, current) };
+    });
+    const opening = lines.reduce((s, l) => s + l.opening, 0), retained = lines.reduce((s, l) => s + l.counted, 0);
+    const ratio = opening ? retained / opening : 0, floor = r.floor ?? 0.6, cap = r.cap ?? 1;
+    const factor = ratio < floor ? 0 : Math.min(ratio, cap), target = +r.target || 0;
+    return { enabled: !!r.enabled, lines, opening, retained, ratio, floor, factor, target, payout: r.enabled ? target * factor : 0 };
+  };
+
+  /* New business: brand-new clients (deal type New), won in the plan year, sourced by the plan's person.
+   * Contract value, progressive bands in the order deals were won. Each deal keeps the rate of the band it
+   * started in (used for clawback). */
+  C.planNewBusiness = (db, p, year) => {
+    const nb = p.newBusiness || {}, y = String(year || p.year), slabs = nb.slabs || [];
+    const deals = !nb.enabled ? [] : db.deals.filter(d => C.isWon(d) && d.type === "New" && d.sourcer === nb.sourcer && C.wonDate(d).startsWith(y))
+      .sort((a, b) => C.wonDate(a).localeCompare(C.wonDate(b)) || String(a.ref || "").localeCompare(String(b.ref || "")));
+    let cum = 0;
+    const rows = deals.map(d => {
+      const value = C.tcv(d), before = cum; cum += value;
+      const commission = C.slabCommission(cum, slabs).total - C.slabCommission(before, slabs).total;
+      const band = slabs.find(sl => before >= sl.from && (sl.to == null || before < sl.to)) || slabs[0] || { rate: 0 };
+      return { deal: d, value, commission, rate: band.rate, straddles: commission !== value * band.rate };
+    });
+    return { enabled: !!nb.enabled, deals: rows, signed: cum, total: rows.reduce((s, r) => s + r.commission, 0), bands: C.slabCommission(cum, slabs).rows };
+  };
+
+  /* Expansion value of a won deal with an existing client. Anything new from an existing client is expansion:
+   * - a new service (Upsell / Project with no previous MRR): its contract value;
+   * - a price increase (Previous MRR set): (new MRR − previous MRR) × term, plus any one-time fee;
+   * - a renewal: only the increase over Previous MRR × term, plus any one-time fee. Same-price renewals add nothing. */
+  C.expansionValue = (d) => {
+    if (!["Upsell", "Project", "Renewal"].includes(d.type)) return null;
+    const mrr = +d.mrr || 0, prev = +d.prevMrr || 0, term = Math.max(1, +d.termMonths || 1), one = +d.oneTime || 0;
+    if (d.type === "Renewal" || prev > 0) {
+      const inc = prev > 0 ? Math.max(0, mrr - prev) * term : 0;
+      return { value: inc + one, how: (inc ? `Price increase ${C.fmt(mrr - prev)}/mo × ${term} mo` : "") + (inc && one ? " + " : "") + (one ? `one-time ${C.fmt(one)}` : "") };
+    }
+    return { value: C.tcv(d), how: "New service · contract value" };
+  };
+  C.planExpansion = (db, p, year) => {
+    const ex = p.expansion || {}, y = String(year || p.year), rate = +ex.rate || 0;
+    const deals = !ex.enabled ? [] : db.deals.filter(d => C.isWon(d) && C.wonDate(d).startsWith(y)).map(d => ({ deal: d, ...(C.expansionValue(d) || { value: 0 }) }))
+      .filter(r => r.value > 0).map(r => ({ ...r, rate, commission: r.value * rate }));
+    return { enabled: !!ex.enabled, rate, deals, value: deals.reduce((s, r) => s + r.value, 0), total: deals.reduce((s, r) => s + r.commission, 0) };
+  };
+
+  /* Clawback: FP&A records the unbilled / unpaid value when a client exits before the end of its contract.
+   * Deducted in the year it is recorded, at the rate paid on that deal for this person. */
+  C.planClawback = (db, p, year) => {
+    const y = String(year || p.year);
+    const rows = C.clawbacks(db).filter(c => String(c.year || (c.exitDate || "").slice(0, 4)) === y).map(c => {
+      const d = db.deals.find(x => x.id === c.dealId); if (!d) return null;
+      const dy = C.wonDate(d).slice(0, 4);
+      const nbRow = C.planNewBusiness(db, p, dy).deals.find(r => r.deal.id === d.id);
+      const exRow = !nbRow && C.planExpansion(db, p, dy).deals.find(r => r.deal.id === d.id);
+      const rate = nbRow ? nbRow.rate : exRow ? exRow.rate : 0;
+      return rate ? { entry: c, deal: d, kind: nbRow ? "New business" : "Expansion", rate, unbilled: +c.unbilled || 0, amount: (+c.unbilled || 0) * rate } : null;
+    }).filter(Boolean);
+    return { rows, total: rows.reduce((s, r) => s + r.amount, 0) };
+  };
+
+  C.planBonus = (db, p) => {
+    const ret = C.planRetention(db, p), nb = C.planNewBusiness(db, p), ex = C.planExpansion(db, p), cb = C.planClawback(db, p);
+    const growth = nb.total + ex.total - cb.total;
+    return { ret, nb, ex, cb, growth, growthTarget: +p.growthTarget || 0, total: ret.payout + growth, target: (ret.enabled ? ret.target : 0) + (+p.growthTarget || 0) };
   };
 
   C.sourceMix = (db) => {

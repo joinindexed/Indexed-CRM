@@ -53,7 +53,7 @@
     const fc = C.forecastByCat(d), radar = C.renewalRadar(d), stale = C.staleDeals(d), autos = C.autoRenewals(d);
     const w = (x) => Math.max(0, Math.min(100, x / g.goal * 100));
     const bBooked = w(g.booked.fpa), bPend = w(g.booked.wonPending);
-    const nb = C.newBusiness(d), ret = C.retention(d);
+    const plans = C.plans(d);
     const covCls = g.coverageRaw >= 2 ? "good" : g.coverageRaw >= 1 ? "warn" : "poor";
     return `
     <div class="page-head"><div><div class="eyebrow">Command Centre</div><h1>${y} revenue goal</h1><p>GAAP revenue ${y} = revenue recognised in ${y}, from FP&A invoices by service month (copied ${fdate(d.fpa.syncedAt)}). Pipeline is valued on ${y} revenue only. Definitions: <a href="#glossary">Glossary</a>.</p></div>
@@ -82,14 +82,12 @@
             + stat("Open new business pipeline", f(g.pipeline.newbiz.raw), `${g.pipeline.newbiz.n} open deal${g.pipeline.newbiz.n === 1 ? "" : "s"} · ${y} value`); })()}
       </div></div>
 
-    <div class="section grid ${S.canSee("scorecard") ? "g2" : ""}">
+    <div class="section grid ${plans.length ? "g2" : ""}">
       <div class="panel"><div class="eyebrow">Forecast categories · ${y} revenue</div>
         ${["Commit", "Best case", "Pipeline"].map(k => `<div class="list-row"><div><b>${k}</b> <span class="note">${k === "Commit" ? "Stage 5" : k === "Best case" ? "Stage 4" : "Stages 1–3"}</span></div><div class="num" style="min-width:200px"><div class="hbar ${k === "Commit" ? "" : "white"}"><span style="width:${Math.min(100, fc[k] / Math.max(1, g.gap) * 100)}%"></span></div><div style="text-align:right;font-weight:700">${f(fc[k])}</div></div></div>`).join("")}
       </div>
-      ${S.canSee("scorecard") ? `<div class="panel"><div class="eyebrow">${esc(d.settings.bonus.person || "Sales")} · on track to earn</div>
-        ${d.settings.bonus.annualVariable ? "" : `<div class="warnbox" style="margin-bottom:10px">${S.isAdmin() ? `Enter the annual variable in <a href="#setup">Settings</a>` : "An admin needs to enter the annual variable"} to show retention payout in dollars.</div>`}
-        <div class="list-row"><div><b>Retention</b><div class="note">${C.pct(ret.ratio)} of ${f(ret.opening)} opening MRR · floor ${C.pct(ret.floor)}</div></div><div class="num" style="font-weight:800;font-size:18px">${f(ret.payout)}</div></div>
-        <div class="list-row"><div><b>New business</b><div class="note">Commission earned on ${f(nb.signed)} signed so far</div></div><div class="num" style="font-weight:800;font-size:18px">${f(nb.actual.total)}</div></div>
+      ${plans.length ? `<div class="panel"><div class="eyebrow">Bonus ${esc(String(plans[0].year))} · earned so far</div>
+        ${plans.map(p => { const r = C.planBonus(d, p); return `<div class="list-row"><div><b>${esc(p.person)}</b><div class="note">${r.ret.enabled ? `Retention ${C.pct(r.ret.ratio)} → ${f(r.ret.payout)} · ` : ""}Growth ${f(r.growth)} of ${f(r.growthTarget)} target</div></div><div class="num" style="font-weight:800;font-size:18px">${f(r.total)}</div></div>`; }).join("")}
         <div style="margin-top:8px"><a href="#scorecard">Open scorecard →</a></div>
       </div>` : ""}
     </div>
@@ -286,31 +284,45 @@
 
   /* ---------- 4. Scorecard ---------- */
   function viewScorecard() {
-    const d = db(), b = d.settings.bonus, ret = C.retention(d), nb = C.newBusiness(d), y = d.settings.goalYear;
-    const v = +b.annualVariable || 0;
-    return `<div class="page-head"><div><div class="eyebrow">Scorecard · ${esc(b.person)}</div><h1>Variable pay tracker</h1><p>Retention on the 1 Dec 2026 book, plus progressive commission on new business signed from 1 Dec 2026 to 31 Dec ${y}.</p></div>${S.isAdmin() ? `<a class="btn ghost" href="#setup">Edit plan →</a>` : ""}</div>
-      ${v ? "" : `<div class="warnbox" style="margin-bottom:16px">Annual variable not set. Retention payout shows $0 until an admin enters it in Settings.</div>`}
+    const d = db(), plans = C.plans(d);
+    if (!plans.length) return `<div class="page-head"><div><div class="eyebrow">Scorecard</div><h1>Bonus tracker</h1></div></div><div class="panel empty">${S.isAdmin() ? `No bonus plans yet. Add one in <a href="#setup">Settings</a>.` : "You don't have a bonus plan in the CRM yet."}</div>`;
+    const p = plans.find(x => String(x.id) === String(ui.plan)) || plans[0]; ui.plan = p.id;
+    const r = C.planBonus(d, p), y = p.year, ret = r.ret, nb = r.nb, ex = r.ex, cb = r.cb;
+    const dealLink = (dl) => `<a href="#" data-deal="${dl.id}" class="dl">${esc(dl.ref || "")}</a> ${esc(acct(dl.accountId).name)}`;
+    const commissioned = [...nb.deals.map(x => ({ ...x, kind: "New business" })), ...ex.deals.map(x => ({ ...x, kind: "Expansion" }))];
+    const unpaid = (id) => C.clawbacks(d).filter(c => c.dealId === id);
+    return `<div class="page-head"><div><div class="eyebrow">Scorecard · ${esc(p.person)} · ${y}</div><h1>Annual performance bonus</h1><p>Calendar ${y}, paid January ${+y + 1}. All figures in USD. Live estimate until the year closes.</p></div>
+        <div style="display:flex;gap:10px">${plans.length > 1 ? `<div class="seg">${plans.map(x => `<button data-plan="${x.id}" class="${x.id === p.id ? "on" : ""}">${esc(x.person)}</button>`).join("")}</div>` : ""}${S.isAdmin() ? `<a class="btn ghost" href="#setup">Edit plans →</a>` : ""}</div></div>
       <div class="grid g4">
-        ${stat("Retained MRR", C.pct(ret.ratio), `${f(ret.current)} of ${f(ret.opening)} opening`, true)}
-        ${stat("Retention payout", f(ret.payout), `Max ${f(ret.max)} · ${ret.ratio < ret.floor ? "below " + C.pct(ret.floor) + " floor" : "factor " + C.pct(ret.factor)}`)}
-        ${stat("New business signed", f(nb.signed), `${nb.won.length} deals · ${b.newBusiness.basis === "signed" ? "contract value" : y + " revenue"}`)}
-        ${stat("Commission earned", f(nb.actual.total), `On track: ${f(nb.onTrack.total)} incl. weighted pipeline`)}
+        ${stat("Bonus earned so far", f(r.total), `Target ${f(r.target)}${r.ret.enabled ? " · retention capped, growth uncapped" : " · uncapped"}`, true)}
+        ${ret.enabled ? stat("Retention", f(ret.payout), `${C.pct(ret.ratio)} retained · ${ret.ratio < ret.floor ? "below the " + C.pct(ret.floor) + " floor" : "pays " + C.pct(ret.factor)} of ${f(ret.target)}`) : ""}
+        ${stat("Growth", f(r.growth), `Target ${f(r.growthTarget)} · ${r.growthTarget ? C.pct(r.growth / r.growthTarget) : "—"}`)}
+        ${nb.enabled ? stat("New business", f(nb.total), `${f(nb.signed)} contract value · ${nb.deals.length} deal${nb.deals.length === 1 ? "" : "s"}`) : ""}
+        ${ex.enabled ? stat("Expansion", f(ex.total), `${C.pct(ex.rate)} of ${f(ex.value)} · ${ex.deals.length} deal${ex.deals.length === 1 ? "" : "s"}`) : ""}
+        ${stat("Clawback", cb.total ? "−" + f(cb.total) : f(0), cb.rows.length ? `${cb.rows.length} early exit${cb.rows.length === 1 ? "" : "s"}` : "No early exits")}
       </div>
+      ${ret.enabled ? `<div class="section panel"><div class="eyebrow">Client renewals and retention · opening book ${esc(ret.lines.length ? (p.retention.openingMonth || "") : "")}</div>
+        <div class="table-wrap" style="border:none;background:none"><table><thead><tr><th>Client</th><th class="r">Opening MRR</th><th class="r">Current MRR</th><th class="r">Counted</th><th>Status</th></tr></thead><tbody>
+        ${ret.lines.map(l => `<tr><td><b>${esc(l.account.name)}</b></td><td class="r num">${f(l.opening)}</td><td class="r num">${f(l.current)}</td><td class="r num">${f(l.counted)}</td><td>${l.current === 0 ? `<span class="tag"><span class="dot poor"></span>Lost</span>` : l.current < l.opening ? `<span class="tag"><span class="dot warn"></span>Down ${f(l.opening - l.current)}</span>` : l.current > l.opening ? `<span class="tag"><span class="dot good"></span>Up ${f(l.current - l.opening)} (paid as expansion)</span>` : `<span class="tag"><span class="dot good"></span>Retained</span>`}</td></tr>`).join("")}
+        </tbody><tfoot><tr><td>Total</td><td class="r num">${f(ret.opening)}</td><td class="r num">${f(ret.lines.reduce((a, l) => a + l.current, 0))}</td><td class="r num">${f(ret.retained)}</td><td>${C.pct(ret.ratio)} retained</td></tr></tfoot></table></div>
+        <p class="note">Each client counts at the lower of opening and current MRR, so an increase at one client can't make up for a loss at another (increases are paid under expansion). Below ${C.pct(ret.floor)} pays nil; from ${C.pct(ret.floor)} up, payout % = retention %, capped at ${C.pct(p.retention.cap ?? 1)} of ${f(ret.target)}. Current MRR is each account's MRR today; the final figure uses December ${y} recurring SEO invoices (projects excluded).</p></div>` : ""}
       <div class="section grid g2">
-        <div class="panel"><div class="eyebrow">Retention · opening book (MRR at ${fdate(b.retention.openingDate)})</div>
-          <div class="table-wrap" style="border:none;background:none"><table><thead><tr><th>Account</th><th class="r">Opening</th><th class="r">Current</th><th class="r">Δ</th></tr></thead><tbody>
-          ${ret.lines.map(l => `<tr><td>${esc(l.account.name)} ${l.account.status !== "Active" ? `<span class="tag"><span class="dot poor"></span>${esc(l.account.status)}</span>` : ""}</td><td class="r num">${f(l.opening)}</td><td class="r num">${f(l.current)}</td><td class="r num" style="color:${l.current - l.opening < 0 ? "var(--poor)" : l.current - l.opening > 0 ? "var(--good)" : "var(--text-3)"}">${l.current - l.opening ? f(l.current - l.opening) : "—"}</td></tr>`).join("")}
-          </tbody><tfoot><tr><td>Total</td><td class="r num">${f(ret.opening)}</td><td class="r num">${f(ret.current)}</td><td class="r num">${C.pct(ret.ratio)}</td></tr></tfoot></table></div>
-          <p class="note">Rule: below ${C.pct(b.retention.floor)} retained pays 0. Above it pays variable × ${C.pct(b.retention.weight)} × retained %, capped at ${C.pct(b.retention.cap)}. Current MRR comes from each account's MRR field; churn an account by setting it to Churned.</p>
-        </div>
-        <div class="panel"><div class="eyebrow">New business · progressive slabs</div>
-          <table><thead><tr><th>Slab</th><th class="r">Rate</th><th class="r">Signed in slab</th><th class="r">Commission</th></tr></thead><tbody>
-          ${nb.actual.rows.map(r => `<tr><td>${fk(r.from)} – ${r.to == null ? "above" : fk(r.to)}</td><td class="r">${C.pct(r.rate)}</td><td class="r num">${f(r.inSlab)}</td><td class="r num">${f(r.commission)}</td></tr>`).join("")}
-          </tbody><tfoot><tr><td colspan="3">Earned to date</td><td class="r num">${f(nb.actual.total)}</td></tr></tfoot></table>
-          <p class="note">Counts New, Upsell and Project deals won from ${fdate(b.retention.openingDate)} to 31 Dec ${y}, credited to ${b.newBusiness.creditSourcer === "all" ? "all sourcers" : esc(b.newBusiness.creditSourcer)}. Renewals sit in the retention half.</p>
-          <div class="eyebrow" style="margin-top:14px">Won deals counted</div>
-          ${nb.won.length ? nb.won.map(x => `<div class="list-row"><span>${esc(x.name)}</span><span class="num">${f(b.newBusiness.basis === "signed" ? C.tcv(x) : C.inYear(x, y))}</span></div>`).join("") : `<div class="empty">No new business won in the plan window yet.</div>`}
-        </div>
+        ${nb.enabled ? `<div class="panel"><div class="eyebrow">New business · sourced by ${esc(p.newBusiness.sourcer)}</div>
+          <table><thead><tr><th>Band</th><th class="r">Rate</th><th class="r">In band</th><th class="r">Commission</th></tr></thead><tbody>
+          ${nb.bands.map(x => `<tr><td>${fk(x.from)} – ${x.to == null ? "above" : fk(x.to)}</td><td class="r">${C.pct(x.rate)}</td><td class="r num">${f(x.inSlab)}</td><td class="r num">${f(x.commission)}</td></tr>`).join("")}
+          </tbody><tfoot><tr><td colspan="3">New business commission</td><td class="r num">${f(nb.total)}</td></tr></tfoot></table>
+          <div class="eyebrow" style="margin-top:14px">Deals counted</div>
+          ${nb.deals.length ? nb.deals.map(x => `<div class="list-row"><div>${dealLink(x.deal)}<div class="note">Won ${fdate(C.wonDate(x.deal))} · contract value ${f(x.value)} · ${C.pct(x.rate)} band${x.straddles ? " (crosses into the next band)" : ""}</div></div><span class="num">${f(x.commission)}</span></div>`).join("") : `<div class="empty">No new-client deals won in ${y} with ${esc(p.newBusiness.sourcer)} as sourcer yet.</div>`}
+          <p class="note">New clients only (deal type New), won in ${y}, with ${esc(p.newBusiness.sourcer)} recorded as sourcer. Contract value = MRR × term + one-time fee. Each band's rate applies only to the value inside it.</p></div>` : ""}
+        ${ex.enabled ? `<div class="panel"><div class="eyebrow">Expansion · ${C.pct(ex.rate)} flat, uncapped</div>
+          ${ex.deals.length ? ex.deals.map(x => `<div class="list-row"><div>${dealLink(x.deal)} <span class="note">${esc(x.deal.type)}</span><div class="note">Won ${fdate(C.wonDate(x.deal))} · ${esc(x.how)} = ${f(x.value)}</div></div><span class="num">${f(x.commission)}</span></div>`).join("") : `<div class="empty">No signed expansion in ${y} yet.</div>`}
+          <p class="note">Anything new sold to an existing client, signed (stage 6) in ${y}, whoever sourced it: a new service at its contract value, or a price increase valued at (new MRR − Previous MRR) × term. Same-price renewals and extra billing under an existing contract don't count. Set "Previous MRR" on the deal for price increases.</p></div>` : ""}
+      </div>
+      <div class="section panel"><div class="eyebrow">Invoices paid · clawback</div>
+        ${commissioned.length ? `<div class="table-wrap" style="border:none;background:none"><table><thead><tr><th>Deal</th><th>Component</th><th class="r">Rate</th><th>All invoices paid?</th><th class="r">Unbilled / unpaid</th><th class="r">Clawback</th><th></th></tr></thead><tbody>
+          ${commissioned.map(x => { const u = unpaid(x.deal.id), amt = u.reduce((a, c) => a + (+c.unbilled || 0), 0); return `<tr><td>${dealLink(x.deal)}</td><td>${x.kind}</td><td class="r">${C.pct(x.rate)}</td><td>${u.length ? `<span class="tag"><span class="dot poor"></span>No · exited ${fdate(u[0].exitDate)}</span>${u[0].note ? `<div class="note">${esc(u[0].note)}</div>` : ""}` : `<span class="tag"><span class="dot good"></span>Yes</span>`}</td><td class="r num">${amt ? f(amt) : "—"}</td><td class="r num">${amt ? "−" + f(amt * x.rate) : "—"}</td><td>${S.isAdmin() ? (u.length ? `<button class="btn ghost sm" data-act="cb-del" data-id="${u[0].id}">Remove</button>` : `<button class="btn ghost sm" data-act="cb-add" data-deal="${x.deal.id}">Record exit</button>`) : ""}</td></tr>`; }).join("")}
+          </tbody><tfoot><tr><td colspan="5">Clawback ${y}</td><td class="r num">${cb.total ? "−" + f(cb.total) : "—"}</td><td></td></tr></tfoot></table></div>` : `<div class="empty">No commissioned deals yet.</div>`}
+        <p class="note">If a client exits before the end of its contract, FP&A records the unbilled / unpaid value (e.g. 12-month contract at $10,000, 10 months paid → $20,000). The commission on it is deducted at the rate paid on that deal. Only admins record exits.</p>
       </div>`;
   }
 
@@ -345,21 +357,30 @@
         </div></div>
       </div>
       <div class="section grid g2">
-        <div class="panel"><div class="eyebrow">Bonus plan · ${esc(b.person)}</div><div class="form">
-          <label class="f">Annual variable (USD)<input id="b-var" type="number" value="${b.annualVariable}"></label>
-          <label class="f">Retention weight %<input id="b-w" type="number" value="${Math.round(b.retention.weight * 100)}"></label>
-          <label class="f">Retention floor %<input id="b-floor" type="number" value="${Math.round(b.retention.floor * 100)}"></label>
-          <label class="f">Retention cap %<input id="b-cap" type="number" value="${Math.round(b.retention.cap * 100)}"></label>
-          <label class="f">New business basis<select id="b-basis">${opts([{ v: "signed", l: "Contract value signed" }, { v: "revenue", l: s.goalYear + " revenue" }], b.newBusiness.basis)}</select></label>
-          <label class="f">Credit to<select id="b-credit">${opts([{ v: "all", l: "All sourcers" }, ...s.sourcers.map(x => ({ v: x, l: x + " only" }))], b.newBusiness.creditSourcer)}</select></label>
-          ${b.newBusiness.slabs.map((sl, i) => `<label class="f">Slab ${i + 1} from – to (USD)<input data-slab="${i}" value="${sl.from}–${sl.to == null ? "" : sl.to}"></label><label class="f">Slab ${i + 1} rate %<input data-slabrate="${i}" type="number" step="0.5" value="${sl.rate * 100}"></label>`).join("")}
-        </div></div>
         <div class="panel"><div class="eyebrow">Lists</div><div class="form">
           <label class="f full">Channels (comma separated)<input id="l-ch" value="${esc(s.channels.join(", "))}"></label>
           <label class="f full">Sourcers<input id="l-so" value="${esc(s.sourcers.join(", "))}"></label>
           <label class="f full">Loss reasons<input id="l-lr" value="${esc(s.lossReasons.join(", "))}"></label>
         </div></div>
       </div>
+      <div class="section"><div class="eyebrow">Bonus plans · USD · each person sees only their own</div><div class="grid g2">
+        ${C.plans(d).map(p => `<div class="panel" data-planform="${p.id}"><div class="eyebrow">${esc(p.person)} · ${esc(p.email || "no email")}</div><div class="form">
+          <label class="f">Person<input data-k="person" value="${esc(p.person)}"></label>
+          <label class="f">Sign-in email<input data-k="email" value="${esc(p.email || "")}"></label>
+          <label class="f">Bonus year<input data-k="year" type="number" value="${p.year}"></label>
+          <label class="f">Growth target (USD)<input data-k="growthTarget" type="number" value="${+p.growthTarget || 0}"></label>
+          <label class="f" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px"><input data-k="ret.enabled" type="checkbox" ${p.retention && p.retention.enabled ? "checked" : ""}> Retention component</label>
+          <label class="f">Retention target (USD, capped)<input data-k="ret.target" type="number" value="${(p.retention && p.retention.target) || 0}"></label>
+          <label class="f">Retention floor %<input data-k="ret.floor" type="number" value="${Math.round(((p.retention && p.retention.floor) ?? 0.6) * 100)}"></label>
+          <label class="f">Opening book month<input data-k="ret.openingMonth" type="month" value="${(p.retention && p.retention.openingMonth) || ""}"></label>
+          <label class="f" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px"><input data-k="nb.enabled" type="checkbox" ${p.newBusiness && p.newBusiness.enabled ? "checked" : ""}> New business component</label>
+          <label class="f">Credited sourcer<select data-k="nb.sourcer">${opts(s.sourcers, (p.newBusiness && p.newBusiness.sourcer) || "")}</select></label>
+          ${((p.newBusiness && p.newBusiness.slabs) || []).map((sl, i) => `<label class="f">Band ${i + 1}: from – to (USD) · rate %<input data-slab="${i}" value="${sl.from}–${sl.to == null ? "" : sl.to} @ ${+(sl.rate * 100).toFixed(2)}"></label>`).join("")}
+          <label class="f" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px"><input data-k="ex.enabled" type="checkbox" ${p.expansion && p.expansion.enabled ? "checked" : ""}> Expansion component</label>
+          <label class="f">Expansion rate %<input data-k="ex.rate" type="number" step="0.5" value="${+(((p.expansion && p.expansion.rate) || 0) * 100).toFixed(2)}"></label>
+          <label class="f full">Opening book (client: MRR, one per line)<textarea data-k="ret.book" rows="5">${esc(((p.retention && p.retention.book) || []).map(x => (d.accounts.find(a => a.id === x.accountId) || { name: x.accountId }).name + ": " + x.mrr).join("\n"))}</textarea></label>
+        </div></div>`).join("") || `<div class="panel empty">No bonus plans.</div>`}
+      </div></div>
       <div class="section grid g2">
         <div class="panel accent"><div class="eyebrow">FP&A link · ${S.fpaLive ? "hourly copy" : "snapshot"}</div>
           <p style="margin:0 0 8px">GAAP revenue ${s.goalYear}: <b class="teal num">${f(booked.fpa)}</b> from ${d.fpa.rows.length} FP&A rows · ${S.fpaLive ? "copied " : "synced "}${fdate(d.fpa.syncedAt)}</p>
@@ -576,6 +597,7 @@
       <label class="f">Monthly value (USD)<input id="m-mrr" type="number" value="${deal.mrr || 0}"></label>
       <label class="f">One-time fee (USD)<input id="m-one" type="number" value="${deal.oneTime || 0}"></label>
       <label class="f">Term (months)<input id="m-term" type="number" min="1" value="${deal.termMonths || 1}"></label>
+      <label class="f">Previous MRR (USD)<input id="m-prev" type="number" value="${deal.prevMrr || ""}" placeholder="Renewals / price increases only"></label>
       <label class="f">Revenue start date<input id="m-start" type="date" value="${deal.startDate || ""}"></label>
       <label class="f">Expected close<input id="m-close" type="date" value="${deal.closeDate || ""}"></label>
       <label class="f">Owner<select id="m-owner">${opts(s.sourcers, deal.owner)}</select></label>
@@ -597,7 +619,7 @@
       const stage = Number(val(bg, "m-stage"));
       if (stage === 7 && !val(bg, "m-loss")) { say("Lost deals need a loss reason."); return false; }
       const rec = { ...deal, accountId, name: val(bg, "m-name") || (acct(accountId).name + " — " + val(bg, "m-type")), type: val(bg, "m-type"), stage, channel: val(bg, "m-channel"), sourcer: val(bg, "m-sourcer"), owner: val(bg, "m-owner"),
-        mrr: +val(bg, "m-mrr") || 0, oneTime: +val(bg, "m-one") || 0, termMonths: Math.max(1, +val(bg, "m-term") || 1), startDate: val(bg, "m-start"), closeDate: val(bg, "m-close"),
+        mrr: +val(bg, "m-mrr") || 0, oneTime: +val(bg, "m-one") || 0, termMonths: Math.max(1, +val(bg, "m-term") || 1), prevMrr: +val(bg, "m-prev") || 0, startDate: val(bg, "m-start"), closeDate: val(bg, "m-close"),
         nextStep: val(bg, "m-next"), nextStepDate: val(bg, "m-nextd"), lossReason: val(bg, "m-loss"), inFpa: val(bg, "m-fpa"), notes: val(bg, "m-notes") };
       if (stage === 6 && deal.stage !== 6) rec.wonAt = today();
       S.upsert("deals", rec); S.ensureRef(rec.id); toast("Deal saved");
@@ -671,7 +693,7 @@
       $$("[data-stop]").forEach(l => l.addEventListener("click", e => e.stopPropagation()));
       $$("tr[data-account]").forEach(r => r.onclick = () => location.hash = "#account-" + r.dataset.account); const q = $("#aq"); q.addEventListener("input", e => { ui.acctQ = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#aq"); n.focus(); n.setSelectionRange(pos, pos); }); },
     account() { bindRows(); },
-    scorecard() {}, inputs() {}, glossary() {}, analytics() { $$("[data-an-year]").forEach(b => b.onclick = () => { ui.anYear = b.dataset.anYear; render(); }); },
+    scorecard() { $$("[data-plan]").forEach(b => b.onclick = () => { ui.plan = b.dataset.plan; render(); }); $$("a.dl").forEach(a => a.onclick = (e) => { e.preventDefault(); const dl = db().deals.find(x => x.id === a.dataset.deal); if (dl) dealForm(dl); }); }, inputs() {}, glossary() {}, analytics() { $$("[data-an-year]").forEach(b => b.onclick = () => { ui.anYear = b.dataset.anYear; render(); }); },
     setup() {
       if (S.mode === "cloud" && S.isAdmin()) { renderTeam(); loadTeam(); }
       const imp = $("#imp"); imp && imp.addEventListener("change", e => { const file = e.target.files[0]; if (!file) return; file.text().then(t => { try { S.import(t); toast("Imported"); render(); } catch (err) { say(err.message); } }); });
@@ -720,6 +742,8 @@
     if (a === "sign-out") S.signOut();
     if (a === "fpa-import") { try { const rows = JSON.parse($("#fpa-json").value); if (!Array.isArray(rows)) throw new Error("Expected an array"); S.setPath("fpa", { syncedAt: today(), source: "Pasted snapshot", rows }, rows.length + " FP&A rows pasted", true); render(); toast("FP&A snapshot replaced"); } catch (err) { say("Invalid JSON: " + err.message); } }
     if (a === "save-settings") saveSettings();
+    if (a === "cb-add") recordExit(t.dataset.deal);
+    if (a === "cb-del") ask("Remove this clawback entry?", () => { const b = JSON.parse(JSON.stringify(db().settings.bonus)); b.clawbacks = (b.clawbacks || []).filter(c => c.id !== t.dataset.id); saveBonusObj(b, "Clawback removed"); });
     if (a === "acct-clear") { ui.acctFilter = { status: "", icp: "", owner: "", entity: "" }; ui.acctQ = ""; render(); }
     if (a === "new-contract") contractForm(t.dataset.account);
     if (a === "edit-contract") { const ac = d.accounts.find(x => x.id === t.dataset.account); contractForm(t.dataset.account, ((ac && ac.contracts) || []).find(x => x.id === t.dataset.id)); }
@@ -734,14 +758,47 @@
     if (a === "change-password") changePassword();
   });
 
+  function saveBonusObj(b, msg) {
+    const s = JSON.parse(JSON.stringify(db().settings)); s.bonus = b;
+    S.setPath("settings", s, msg, true); S.saveBonus(b); toast(msg); render();
+  }
+  function recordExit(dealId) {
+    if (!S.isAdmin()) { toast("Only admins can record an exit"); return; }
+    const dl = db().deals.find(x => x.id === dealId); if (!dl) return;
+    modal({ eyebrow: (dl.ref || "") + " · clawback", h: "Record early exit: " + acct(dl.accountId).name }, `<div class="form">
+      <label class="f">Exit date<input id="m-exit" type="date" value="${today()}"></label>
+      <label class="f">Unbilled / unpaid value (USD)<input id="m-unb" type="number" min="0" placeholder="e.g. 20000"></label>
+      <label class="f full">Note<input id="m-note" placeholder="e.g. 10 of 12 months paid at $10,000"></label>
+      <p class="note full">Contract value ${f(C.tcv(dl))}. Enter only the part not billed or not paid.</p></div>`, (bg) => {
+      const unbilled = +val(bg, "m-unb") || 0, exitDate = val(bg, "m-exit");
+      if (!unbilled || !exitDate) { say("Enter the exit date and the unbilled / unpaid value."); return false; }
+      const b = JSON.parse(JSON.stringify(db().settings.bonus));
+      b.clawbacks = [...(b.clawbacks || []), { id: S.uid("cb"), dealId, unbilled, exitDate, year: [exitDate.slice(0, 4), C.wonDate(dl).slice(0, 4)].sort().pop(), note: val(bg, "m-note"), by: S.user, at: new Date().toISOString() }];
+      saveBonusObj(b, "Exit recorded");
+    });
+  }
   function saveSettings() {
     if (!S.isAdmin()) { toast("Only admins can change settings"); return; }
     const s = JSON.parse(JSON.stringify(db().settings)), b = s.bonus, n = (id) => Number($("#" + id).value);
+    let bad = "";
+    (b.plans || []).forEach(p => {
+      const el = $(`[data-planform="${p.id}"]`); if (!el) return;
+      const g = (k) => { const x = $(`[data-k="${k}"]`, el); return x.type === "checkbox" ? x.checked : x.value.trim(); };
+      p.person = g("person") || p.person; p.email = g("email"); p.year = +g("year") || p.year; p.growthTarget = +g("growthTarget") || 0;
+      p.retention = { ...(p.retention || {}), enabled: g("ret.enabled"), target: +g("ret.target") || 0, floor: (+g("ret.floor") || 0) / 100, cap: 1, openingMonth: g("ret.openingMonth") };
+      p.retention.book = g("ret.book").split("\n").map(l => l.trim()).filter(Boolean).map(l => {
+        const i = l.lastIndexOf(":"), nm = l.slice(0, i).trim(), mrr = Number(l.slice(i + 1).replace(/[$,\s]/g, ""));
+        const a = db().accounts.find(x => x.name.toLowerCase() === nm.toLowerCase() || x.id === nm);
+        if (!a || isNaN(mrr)) { bad = bad || `Opening book line not recognised: "${l}" (use the account name exactly, then ": MRR")`; return null; }
+        return { accountId: a.id, mrr };
+      }).filter(Boolean);
+      p.newBusiness = { ...(p.newBusiness || {}), enabled: g("nb.enabled"), sourcer: g("nb.sourcer") };
+      p.newBusiness.slabs = (p.newBusiness.slabs || []).map((sl, i) => { const m = $(`[data-slab="${i}"]`, el).value.match(/^\s*([\d,]+)\s*[–-]\s*([\d,]*)\s*@\s*([\d.]+)/); if (!m) { bad = bad || "Band format: from–to @ rate, e.g. 0–500000 @ 5"; return sl; } return { from: Number(m[1].replace(/,/g, "")), to: m[2] ? Number(m[2].replace(/,/g, "")) : null, rate: Number(m[3]) / 100 }; });
+      p.expansion = { enabled: g("ex.enabled"), rate: (+g("ex.rate") || 0) / 100 };
+    });
+    if (bad) { toast(bad); return; }
     s.goalYear = n("s-year"); s.goal = n("s-goal"); s.staleDays = n("s-stale"); s.renewalRadarDays = n("s-radar");
     s.stages.forEach(st => { st.name = $(`[data-stname="${st.id}"]`).value; if (st.id < 6) st.prob = Number($(`[data-stprob="${st.id}"]`).value) / 100; });
-    b.annualVariable = n("b-var"); b.retention.weight = n("b-w") / 100; b.retention.floor = n("b-floor") / 100; b.retention.cap = n("b-cap") / 100;
-    b.newBusiness.basis = $("#b-basis").value; b.newBusiness.creditSourcer = $("#b-credit").value;
-    b.newBusiness.slabs = b.newBusiness.slabs.map((sl, i) => { const [fr, to] = $(`[data-slab="${i}"]`).value.split(/[–-]/).map(x => x.trim()); return { from: Number(fr) || 0, to: to === "" || to == null ? null : Number(to), rate: Number($(`[data-slabrate="${i}"]`).value) / 100 }; });
     const list = (id) => $("#" + id).value.split(",").map(x => x.trim()).filter(Boolean);
     s.channels = list("l-ch"); s.sourcers = list("l-so"); s.lossReasons = list("l-lr");
     const yearChanged = s.goalYear !== db().settings.goalYear;

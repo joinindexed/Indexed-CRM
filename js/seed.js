@@ -78,25 +78,8 @@ window.SEED = {
     "staleDays": 14,
     "renewalRadarDays": 90,
     "bonus": {
-      "person": "",
-      "annualVariable": 0,
-      "retention": {
-        "weight": 0.5,
-        "floor": 0.6,
-        "cap": 1,
-        "openingDate": "2026-12-01"
-      },
-      "newBusiness": {
-        "basis": "signed",
-        "creditSourcer": "all",
-        "slabs": [
-          {
-            "from": 0,
-            "to": null,
-            "rate": 0
-          }
-        ]
-      }
+      "plans": [],
+      "clawbacks": []
     }
   },
   "openingBook": [],

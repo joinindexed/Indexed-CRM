@@ -74,12 +74,18 @@
       const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_roles?user_id=eq.${encodeURIComponent(userId)}&select=role`);
       if (!r.ok) return null; const a = await r.json(); return (a[0] && a[0].role) || null;
     },
+    /* Bonus plans: row 0 = shared clawback list; rows 1+ = one plan each. The database only returns the rows this
+     * user may read (admins: all; everyone else: their own plan). */
     async bonus() {
-      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_bonus?id=eq.1&select=data`);
-      if (!r.ok) return null; const a = await r.json(); return (a[0] && a[0].data && a[0].data.retention) ? a[0].data : null;
+      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_bonus?select=id,email,data&order=id`);
+      if (!r.ok) return null; const a = await r.json();
+      const shared = a.find(x => x.id === 0);
+      return { plans: a.filter(x => x.id > 0 && x.data && x.data.person).map(x => ({ ...x.data, id: x.id, email: x.email || x.data.email || "" })),
+        clawbacks: (shared && shared.data && shared.data.clawbacks) || [] };
     },
-    async putBonus(data) {
-      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_bonus?id=eq.1`, { method: "PATCH", headers: { "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ data }) });
+    async putBonus(b) {
+      const rows = [{ id: 0, email: null, data: { clawbacks: b.clawbacks || [] } }, ...(b.plans || []).map(p => ({ id: p.id, email: p.email || null, data: p }))];
+      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_bonus?on_conflict=id`, { method: "POST", headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(rows) });
       return r.ok;
     },
     /* Team admin (super admins only): Edge Function crm-admin holds the service key, never the browser. */
@@ -119,10 +125,10 @@
   const isEmptyDoc = (d) => !d || !d.settings || !Array.isArray(d.deals);
 
   /* Roles. admin = super admin (everything). sales = everything except Settings. ops = everything except Settings
-   * and the Scorecard. The bonus plan is kept out of the shared row (table crm_bonus, readable by admin and sales
-   * only), and the database refuses settings changes from anyone but an admin. */
+   * (everyone sees the Scorecard, but only their own bonus plan). Bonus plans are kept out of the shared row (table
+   * crm_bonus: admins read all, everyone else only their own), and the database refuses settings changes from anyone but an admin. */
   const ROLE_LABEL = { admin: "Super admin", sales: "Sales", ops: "Operations" };
-  const SCREENS = { scorecard: ["admin", "sales"], setup: ["admin"] };
+  const SCREENS = { setup: ["admin"] };
 
   const Store = {
     mode: hasCloud ? "cloud" : "local",
@@ -178,7 +184,7 @@
       try {
         this.role = await Cloud.role(Auth.user.id);
         if (!this.role) return "norole";
-        if (this.canSee("scorecard")) this.bonus = await Cloud.bonus();
+        this.bonus = await Cloud.bonus();
         const row = await Cloud.get();
         this._seenAt = row.updated_at; this.lastBy = row.updated_by;
         this.needsSeed = isEmptyDoc(row.data);
@@ -295,7 +301,7 @@
         const fpa = this.db.fpa;
         this._seenAt = row.updated_at; this.lastBy = row.updated_by; this._base = row.data;
         this.needsSeed = isEmptyDoc(row.data);
-        if (this.canSee("scorecard")) { const b = await Cloud.bonus(); if (b) this.bonus = b; }
+        { const b = await Cloud.bonus(); if (b) this.bonus = b; }
         this.db = this._hydrate(this.needsSeed ? root.SEED : row.data);
         if (fpa && fpa.live) this.db.fpa = fpa;
         this._setStatus(this.needsSeed ? "empty" : "synced");
