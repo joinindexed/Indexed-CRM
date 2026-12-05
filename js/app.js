@@ -53,7 +53,7 @@
     const fc = C.forecastByCat(d), radar = C.renewalRadar(d), stale = C.staleDeals(d), autos = C.autoRenewals(d);
     const w = (x) => Math.max(0, Math.min(100, x / g.goal * 100));
     const bBooked = w(g.booked.fpa), bPend = w(g.booked.wonPending);
-    const plans = C.plans(d);
+    const plans = S.canSee("scorecard") ? C.plans(d) : [];
     const covCls = g.coverageRaw >= 2 ? "good" : g.coverageRaw >= 1 ? "warn" : "poor";
     return `
     <div class="page-head"><div><div class="eyebrow">Command Centre</div><h1>${y} revenue goal</h1><p>GAAP revenue ${y} = revenue recognised in ${y}, from FP&A invoices by service month (copied ${fdate(d.fpa.syncedAt)}). Pipeline is valued on ${y} revenue only. Definitions: <a href="#glossary">Glossary</a>.</p></div>

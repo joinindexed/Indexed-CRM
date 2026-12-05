@@ -137,11 +137,11 @@ drop policy if exists "crm: admin writes bonus" on public.crm_bonus;
 drop policy if exists "crm: read own bonus plan" on public.crm_bonus;
 drop policy if exists "crm: admin updates bonus" on public.crm_bonus;
 drop policy if exists "crm: admin inserts bonus" on public.crm_bonus;
+-- For now only admins read bonus plans (Scorecard hidden from Anirban and Ria). To let each person read their own
+-- plan again, use:  using ((select public.crm_role()) = 'admin' or (id = 0 and (select public.crm_role()) is not null)
+--   or ((select public.crm_role()) is not null and lower(email) = lower((select auth.jwt() ->> 'email'))))
 create policy "crm: read own bonus plan" on public.crm_bonus
-  for select to authenticated using (
-    (select public.crm_role()) = 'admin'
-    or (id = 0 and (select public.crm_role()) is not null)
-    or ((select public.crm_role()) is not null and lower(email) = lower((select auth.jwt() ->> 'email'))));
+  for select to authenticated using ((select public.crm_role()) = 'admin');
 create policy "crm: admin updates bonus" on public.crm_bonus
   for update to authenticated using ((select public.crm_role()) = 'admin') with check ((select public.crm_role()) = 'admin');
 create policy "crm: admin inserts bonus" on public.crm_bonus

@@ -128,7 +128,9 @@
    * (everyone sees the Scorecard, but only their own bonus plan). Bonus plans are kept out of the shared row (table
    * crm_bonus: admins read all, everyone else only their own), and the database refuses settings changes from anyone but an admin. */
   const ROLE_LABEL = { admin: "Super admin", sales: "Sales", ops: "Operations" };
-  const SCREENS = { setup: ["admin"] };
+  /* Scorecard is admin-only for now (Karan to say when Anirban and Ria should see their own). To open it up, add
+   * "sales" / "ops" here and restore the own-plan read policy on crm_bonus (see supabase/crm.sql). */
+  const SCREENS = { scorecard: ["admin"], setup: ["admin"] };
 
   const Store = {
     mode: hasCloud ? "cloud" : "local",
