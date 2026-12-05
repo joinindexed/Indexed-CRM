@@ -101,7 +101,7 @@
       return true;
     },
     async booked(year) {
-      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/fpa_booked?month=like.${year}-*&select=client,entity,month,amount,synced_at&order=client,month`);
+      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/fpa_booked?select=client,entity,month,amount,synced_at&order=client,month`);
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     }

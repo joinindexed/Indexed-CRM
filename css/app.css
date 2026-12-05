@@ -100,6 +100,9 @@ table.pipe th:nth-child(1), table.pipe td:nth-child(1) { position: sticky; left:
 table.pipe th:nth-child(2), table.pipe td:nth-child(2) { position: sticky; left: 104px; z-index: 1; background: linear-gradient(var(--panel), var(--panel)), var(--canvas); box-shadow: 1px 0 0 var(--panel-border); }
 table.pipe tfoot td:nth-child(1) { position: static; }
 table.pipe tbody tr:hover td:nth-child(-n+2) { background: linear-gradient(rgba(255,255,255,0.065), rgba(255,255,255,0.065)), var(--canvas); }
+table.matrix { width: max-content; min-width: 100%; }
+table.matrix th, table.matrix td { white-space: nowrap; }
+table.matrix th:first-child, table.matrix td:first-child { position: sticky; left: 0; z-index: 1; min-width: 220px; background: linear-gradient(var(--panel), var(--panel)), var(--canvas); box-shadow: 1px 0 0 var(--panel-border); }
 tfoot td { font-weight: 700; border-top: 1px solid var(--panel-border); }
 
 /* Tags */

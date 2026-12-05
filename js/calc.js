@@ -121,6 +121,34 @@
     return { total, rows, clients: new Set(rows.filter(r => r.value > 0).map(r => r.account.id)).size };
   };
 
+  /* Analytics: GAAP revenue (FP&A invoices) and contracted revenue (CRM contracts) by client by month, from this month on. */
+  C.monthList = (from, to) => { const out = []; let [y, m] = from.split("-").map(Number); while (`${y}-${String(m).padStart(2, "0")}` <= to && out.length < 120) { out.push(`${y}-${String(m).padStart(2, "0")}`); m++; if (m > 12) { m = 1; y++; } } return out; };
+  C.contractedByMonth = (db, today) => {
+    today = today || C.today(); const from = today.slice(0, 7), sched = {};
+    const add = (k, name, mo, v) => { if (!v || mo < from) return; sched[k] = sched[k] || { name, months: {} }; sched[k].months[mo] = (sched[k].months[mo] || 0) + v; };
+    db.accounts.filter(a => a.status === "Active").forEach(a => (a.contracts || []).forEach(c => {
+      if (c.end && c.end < from + "-01") return;
+      const inv = C.contractInvoices(c, a.contractEnd); if (!inv) return;
+      inv.forEach(dt => add(a.id, a.name, dt.slice(0, 7), +c.monthlyFee || 0));
+      add(a.id, a.name, c.start.slice(0, 7), +c.oneTime || 0);
+    }));
+    return sched;
+  };
+  C.gaapByMonth = (db, today) => {
+    today = today || C.today(); const from = today.slice(0, 7), sched = {};
+    db.fpa.rows.filter(r => r.month >= from).forEach(r => {
+      const a = r.accountId && db.accounts.find(x => x.id === r.accountId), k = a ? a.id : "fpa:" + r.client;
+      sched[k] = sched[k] || { name: a ? a.name : r.client, months: {} };
+      sched[k].months[r.month] = (sched[k].months[r.month] || 0) + r.amount;
+    });
+    db.deals.filter(d => C.isWon(d) && !d.inFpa).forEach(d => C.schedule(d).filter(r => r.month >= from).forEach(r => {
+      const a = db.accounts.find(x => x.id === d.accountId), k = a ? a.id : d.accountId;
+      sched[k] = sched[k] || { name: a ? a.name : "—", months: {} };
+      sched[k].months[r.month] = (sched[k].months[r.month] || 0) + r.amount;
+    }));
+    return sched;
+  };
+
   /* Renewal position of an auto-renewing / rolling contract. contractEnd is the end of the initial (or current fixed) term;
    * once it passes, the contract keeps renewing in renewTermMonths steps (1 = rolls monthly). */
   C.autoRenewal = (a, today) => {

@@ -32,7 +32,7 @@
   /* ---------- router ---------- */
   const routes = {
     "": viewCommand, "pipeline": viewPipeline, "accounts": viewAccounts, "account": viewAccount,
-    "scorecard": viewScorecard, "inputs": viewInputs, "glossary": viewGlossary, "setup": viewSettings
+    "scorecard": viewScorecard, "inputs": viewInputs, "glossary": viewGlossary, "analytics": viewAnalytics, "setup": viewSettings
   };
   function render() {
     const h = location.hash.replace(/^#\/?/, "");
@@ -456,6 +456,65 @@
     };
   }
 
+  /* ---------- Analytics (own tab, everyone) ---------- */
+  function viewAnalytics() {
+    const d = db(), y = String(d.settings.goalYear), from = today().slice(0, 7);
+    const gaap = C.gaapByMonth(d), con = C.contractedByMonth(d);
+    const allMonths = [...Object.values(gaap), ...Object.values(con)].flatMap(x => Object.keys(x.months));
+    const to = allMonths.length ? allMonths.sort().slice(-1)[0] : from, months = C.monthList(from, to);
+    const mLabel = (m) => new Date(m + "-01T00:00:00Z").toLocaleDateString("en-GB", { month: "short", year: "2-digit", timeZone: "UTC" });
+    const sum = (o) => Object.values(o).reduce((a, v) => a + v, 0);
+    const colTot = (sched, m) => Object.values(sched).reduce((a, x) => a + (x.months[m] || 0), 0);
+    const money = (v) => v ? f(v) : `<span class="dim">—</span>`;
+    const matrix = (sched, title, sub) => {
+      const keys = Object.keys(sched).sort((a, b) => sum(sched[b].months) - sum(sched[a].months));
+      return `<div class="section"><div class="eyebrow">${title}</div><p class="note" style="margin:-4px 0 10px">${sub}</p>
+        <div class="table-wrap"><table class="matrix"><thead><tr><th>Client</th>${months.map(m => `<th class="r">${mLabel(m)}</th>`).join("")}<th class="r">Total</th></tr></thead><tbody>
+        ${keys.length ? keys.map(k => `<tr><td><b>${esc(sched[k].name)}</b></td>${months.map(m => `<td class="r num">${money(sched[k].months[m] || 0)}</td>`).join("")}<td class="r num"><b>${f(sum(sched[k].months))}</b></td></tr>`).join("") : `<tr><td colspan="${months.length + 2}" class="empty">Nothing yet.</td></tr>`}
+        </tbody><tfoot><tr><td>Total</td>${months.map(m => `<td class="r num">${f(colTot(sched, m))}</td>`).join("")}<td class="r num">${f(Object.values(sched).reduce((a, x) => a + sum(x.months), 0))}</td></tr></tfoot></table></div></div>`;
+    };
+    // Reconciliation.
+    const gTot = months.map(m => colTot(gaap, m)), cTot = months.map(m => colTot(con, m));
+    const diffs = [];
+    new Set([...Object.keys(gaap), ...Object.keys(con)]).forEach(k => months.forEach(m => {
+      const g = (gaap[k] && gaap[k].months[m]) || 0, c = (con[k] && con[k].months[m]) || 0;
+      if (Math.abs(g - c) >= 1) diffs.push({ name: (gaap[k] || con[k]).name, m, g, c,
+        why: !c ? "Invoiced in FP&A, but no matching contract month in the CRM (e.g. an older contract not linked on the account)"
+          : !g ? "Contract in the CRM, but not invoiced in FP&A for this month (check FP&A, or the contract dates)"
+          : "Both have it, amounts differ (e.g. a one-time fee split into instalments, or a different fee in FP&A)" });
+    }));
+    diffs.sort((a, b) => a.m.localeCompare(b.m) || a.name.localeCompare(b.name));
+    const conAll = cTot.reduce((a, v) => a + v, 0), gYear = months.filter(m => m.startsWith(y)).reduce((a, m) => a + colTot(gaap, m), 0);
+    const conOut = months.filter(m => !m.startsWith(y)).reduce((a, m) => a + colTot(con, m), 0);
+    const conYear = conAll - conOut;
+    const bridge = [
+      ["Contracted revenue (still to bill, all months)", conAll],
+      [`Less: contracted months outside ${y}`, -conOut],
+      [`= Contracted revenue falling in ${y}`, conYear, true],
+      [`Differences in ${y} months (listed below)`, gYear - conYear],
+      [`= GAAP revenue ${y} (from this month on)`, gYear, true],
+    ];
+    const past = C.booked(d).total - gYear;
+    if (Math.abs(past) >= 1) bridge.push([`Add: ${y} months already past`, past], [`= GAAP revenue ${y} (Command Centre)`, C.booked(d).total, true]);
+    return `<div class="page-head"><div><div class="eyebrow">Analytics</div><h1>GAAP revenue vs contracted revenue</h1><p>Month by month, from ${mLabel(from)} to the end of the last contract. GAAP revenue comes from FP&A invoices; contracted revenue from the signed contracts on each account in the CRM. Definitions: <a href="#glossary">Glossary</a>.</p></div></div>
+      ${matrix(gaap, "GAAP revenue by month", "Every FP&A invoice from this month on (signed retainers and projects), plus Won deals not yet in FP&A.")}
+      ${matrix(con, "Contracted revenue by month", "Monthly fee on each billing date until the contract end, plus one-time fees in the month the contract starts, for every active client's signed contract.")}
+      <div class="section"><div class="eyebrow">Reconciliation</div>
+        <div class="table-wrap"><table class="matrix"><thead><tr><th></th>${months.map(m => `<th class="r">${mLabel(m)}</th>`).join("")}<th class="r">Total</th></tr></thead><tbody>
+          <tr><td><b>GAAP revenue</b></td>${gTot.map(v => `<td class="r num">${f(v)}</td>`).join("")}<td class="r num"><b>${f(gTot.reduce((a, v) => a + v, 0))}</b></td></tr>
+          <tr><td><b>Contracted revenue</b></td>${cTot.map(v => `<td class="r num">${f(v)}</td>`).join("")}<td class="r num"><b>${f(conAll)}</b></td></tr>
+          <tr><td><b>Difference</b> <span class="note">GAAP − contracted</span></td>${months.map((m, i) => { const v = gTot[i] - cTot[i]; return `<td class="r num" style="color:${Math.abs(v) < 1 ? "var(--text-3)" : v < 0 ? "var(--poor)" : "var(--warn)"}">${Math.abs(v) < 1 ? "—" : f(v)}</td>`; }).join("")}<td class="r num"><b>${f(gTot.reduce((a, v) => a + v, 0) - conAll)}</b></td></tr>
+        </tbody></table></div>
+        <div class="section grid g2">
+          <div class="panel"><div class="eyebrow">Bridge</div>${bridge.map(([l, v, strong]) => `<div class="list-row"><span>${strong ? `<b>${esc(l)}</b>` : esc(l)}</span><span class="num">${strong ? `<b>${f(v)}</b>` : f(v)}</span></div>`).join("")}
+            <p class="note" style="margin-top:8px">Differences under $1 (FP&A stores some fees with cents, e.g. $16,666.67) are treated as rounding.</p></div>
+          <div class="panel"><div class="eyebrow">Where they differ · ${diffs.length}</div>
+            ${diffs.length ? diffs.map(x => `<div class="list-row" style="align-items:flex-start"><div><b>${esc(x.name)}</b> <span class="note">${mLabel(x.m)}</span><div class="note">${esc(x.why)}</div></div><div class="num" style="text-align:right;white-space:nowrap">GAAP ${f(x.g)}<div class="note">Contracted ${f(x.c)}</div><b style="color:${x.g - x.c < 0 ? "var(--poor)" : "var(--warn)"}">${f(x.g - x.c)}</b></div></div>`).join("") : `<div class="empty">GAAP and contracted revenue match in every month.</div>`}
+          </div>
+        </div>
+      </div>`;
+  }
+
   /* ---------- Glossary (own tab, everyone) ---------- */
   function viewGlossary() {
     const y = db().settings.goalYear;
@@ -613,7 +672,7 @@
       $$("[data-stop]").forEach(l => l.addEventListener("click", e => e.stopPropagation()));
       $$("tr[data-account]").forEach(r => r.onclick = () => location.hash = "#account-" + r.dataset.account); const q = $("#aq"); q.addEventListener("input", e => { ui.acctQ = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#aq"); n.focus(); n.setSelectionRange(pos, pos); }); },
     account() { bindRows(); },
-    scorecard() {}, inputs() {}, glossary() {},
+    scorecard() {}, inputs() {}, glossary() {}, analytics() {},
     setup() {
       if (S.mode === "cloud" && S.isAdmin()) { renderTeam(); loadTeam(); }
       const imp = $("#imp"); imp && imp.addEventListener("change", e => { const file = e.target.files[0]; if (!file) return; file.text().then(t => { try { S.import(t); toast("Imported"); render(); } catch (err) { say(err.message); } }); });
