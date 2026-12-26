@@ -1,6 +1,6 @@
 ---
 name: indexed-pipeline-ops
-description: How to maintain Indexed's sales pipeline (the "Indexed Pipeline - Live Tracker" Google Sheet and the Indexed CRM). Use whenever someone at Indexed asks how to add, update, push, win, lose or renew a deal, what a pipeline column, stage or CRM number means, how to run the Indexed sync menu or read the Delta tab, what to do in the Friday pipeline sweep, or anything about keeping the pipeline accurate.
+description: How to maintain Indexed's sales pipeline (the "Indexed Pipeline - Live Tracker" Google Sheet and the Indexed CRM). Use whenever someone at Indexed asks how to add, update, push, win, lose or renew a deal, what a pipeline column, stage or CRM number means, how to run the Indexed sync menu or read the Delta tab, what to do in the daily end-of-day pipeline check, or anything about keeping the pipeline accurate.
 ---
 
 # Indexed pipeline operations

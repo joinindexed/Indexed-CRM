@@ -17,8 +17,7 @@ The CRM answers one question every day: are we on track for $1M of 2027 revenue,
 |---|---|
 | After every client or lead conversation | Update that deal's row: stage, next step, next step date, notes. Same day. |
 | When a new conversation starts | Add a new row (see section 3). |
-| End of each working day | Push the day's changes to the CRM (section 6). |
-| Every Friday | Weekly sweep (section 9), then push. |
+| Every day, before you log off | The end-of-day check (section 9): confirm with Anirban and Anjan that today's conversations are in the sheet, fix anything flagged, then push to the CRM. About 15 minutes. |
 | When a deal is signed or lost | Follow section 7 the same day. |
 
 ## 1. Your tools
@@ -69,7 +68,7 @@ The CRM answers one question every day: are we on track for $1M of 2027 revenue,
 | **Loss reason** | Only for **7 · Lost**. Required there. |
 | **In FP&A** | Leave it. Karan ticks it once a won deal is in FP&A. |
 | **Notes** | Context: who, what was said, blockers. |
-| **Reviewed** | Mark it once you've checked the row in the weekly sweep. |
+| **Reviewed** | Mark it once you've checked the row in the end-of-day check. |
 
 - **Calculated columns, don't edit:** New / existing, Win %, Revenue end, Contract value, Value in 2027, Weighted value, Missing / check.
 - **Amber cells** mean a required field is empty. **A red next step date** means it's overdue.
@@ -94,7 +93,7 @@ The CRM answers one question every day: are we on track for $1M of 2027 revenue,
 - The Win % feeds the weighted pipeline. Stage 5 counts as Commit, stage 4 as Best case, stages 1–3 as Pipeline.
 
 ## 6. Pushing your changes to the CRM
-Do this at the end of each day you changed the sheet, and after the Friday sweep.
+Do this every day, as the last step of the end-of-day check (section 9).
 
 1. In the sheet, open the menu **Indexed sync → Refresh CRM, FP&A and Delta tabs**.
 2. Open the **Delta** tab. Each row is one difference between the sheet and the CRM.
@@ -141,17 +140,19 @@ These live only in the CRM, not in the sheet. You can edit them directly.
 - **New accounts** are created by the sync when a sheet row names a new client. Open the new account in the CRM and fill in its details.
 - Every change is recorded in the audit trail, with who made it and when.
 
-## 9. The Friday sweep
-Work through the **Open pipeline** filter view in the sheet (Data → Filter views).
+## 9. The end-of-day check
+Every working day, before you log off. Put a recurring 15-minute block in your calendar for it (for example 6:00 to 6:15 pm), so it never gets skipped.
 
-1. **Overdue next steps** (red dates): update the step and date, or chase the owner.
-2. **Missing / check column:** fix every row until it's blank.
-3. **No movement in 14 days:** ask the owner what's happening. The CRM lists these under **Needs attention**.
-4. **Expected close in the past:** push the date out, or mark the deal Lost.
-5. **Revenue start in the past** on an open deal: move it to a realistic month.
-6. **Renewal radar:** add renewal rows for contracts flagged "No renewal deal".
-7. Mark **Reviewed**, then push to the CRM (section 6).
-8. Post a short summary for the weekly pipeline review: deals moved, won, lost, and anything stuck.
+1. **Check in with Anirban and Anjan.** Ask what client or lead conversations they had today, and make sure each one is reflected in the sheet: stage, next step, next step date, notes. Add new deals that came up.
+2. **Overdue next steps** (red dates): update the step and date, or ask the owner.
+3. **Missing / check column:** fix every row until it's blank.
+4. **No movement in 14 days:** ask the owner what's happening. The CRM lists these under **Needs attention**.
+5. **Expected close in the past:** push the date out, or mark the deal Lost.
+6. **Revenue start in the past** on an open deal: move it to a realistic month.
+7. **Renewal radar:** add renewal rows for contracts flagged "No renewal deal".
+8. Mark **Reviewed** on the rows you checked, then push to the CRM (section 6).
+
+Use the **Open pipeline** filter view in the sheet (Data → Filter views) to see only live deals. The goal: when you log off, the pipeline is true as of today.
 
 ## 10. The numbers in the CRM
 | Term | Means |
@@ -192,4 +193,4 @@ Work through the **Open pipeline** filter view in the sheet (Data → Filter vie
 ## Using Claude with this handbook
 You can ask Claude anything about the pipeline: "A client said yes on a call but hasn't signed. What do I change?" Claude answers from this handbook. If the answer isn't in here, ask Karan, and we'll add it.
 
-*Version: 26 Dec 2026. This handbook is updated every time the pipeline sheet or the CRM changes.*
+*Version: 26 Dec 2026 (2). This handbook is updated every time the pipeline sheet or the CRM changes.*
