@@ -11,9 +11,8 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
 | **Command Centre** | 2027 goal bar (contracted revenue from FP&A, won deals not yet in FP&A, weighted pipeline). Anjan's three numbers: contracted, renewal value of the book, upsell/projects. Also new-business pipeline, gap, coverage, projection, forecast categories, renewal radar, stale deals and the top open deals |
 | **Pipeline** | Every deal in a table or kanban board. Filter, sort, drag to change stage, CSV export |
 | **Accounts** | Clients and prospects with MRR, booked revenue, contract end and open pipeline. Each account page shows contacts, deals, activity log and FP&A invoices |
-| **Scorecard** | Anirban's variable pay. Admins and sales only. Retention is measured on the 1 Dec 2026 opening book: 60% floor, pro-rata, capped at 100% of the 50% weight. New business uses progressive 5/7/10% slabs on contract value signed |
 | **Inputs** | Placeholders for the top-of-funnel channels: cold email, LinkedIn, Upwork, paid ads, content, referrals, Anjan's network. Includes a weekly manual log and pipeline by channel |
-| **Settings** | Admins only. Goal, stages and probabilities, bonus plan, lists, FP&A snapshot, export/import, audit trail |
+| **Settings** | Admins only. Goal, stages and probabilities, lists, FP&A snapshot, export/import, audit trail |
 
 ## Key rules
 
@@ -37,12 +36,12 @@ Built to the *Indexed — Brand & Design System* (v1.0, June 2026): dark canvas 
 
   | Role | Who | Sees and edits |
   |---|---|---|
-  | `admin` | Super admin (Karan, Anjan) | Everything, including Settings, the Scorecard, import and reset |
+  | `admin` | Super admin (Karan, Anjan) | Everything, including Settings, import and reset |
   | `sales` | Sales leader / salesperson (Anirban) | Everything except Settings |
-  | `ops` | Operations (data entry) | Command Centre, Pipeline, Accounts, Inputs. No Settings, no Scorecard |
+  | `ops` | Operations (data entry) | Everything except Settings |
 
   Hidden screens are backed by the database, not just the menu:
-  - The bonus plan lives in its own table, `public.crm_bonus`. Only `admin` and `sales` can read it, and only `admin` can change it. It is never stored in the shared document.
+  - There is no bonus or commission calculator in the CRM. Bonus plans are kept outside it.
   - A trigger on `crm_data` refuses any change to settings from anyone who isn't `admin`.
 
 - **Team.** Super admins manage logins in **Settings → Team**, with no SQL needed:

@@ -74,20 +74,6 @@
       const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_roles?user_id=eq.${encodeURIComponent(userId)}&select=role`);
       if (!r.ok) return null; const a = await r.json(); return (a[0] && a[0].role) || null;
     },
-    /* Bonus plans: row 0 = shared clawback list; rows 1+ = one plan each. The database only returns the rows this
-     * user may read (admins: all; everyone else: their own plan). */
-    async bonus() {
-      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_bonus?select=id,email,data&order=id`);
-      if (!r.ok) return null; const a = await r.json();
-      const shared = a.find(x => x.id === 0);
-      return { plans: a.filter(x => x.id > 0 && x.data && x.data.person).map(x => ({ ...x.data, id: x.id, email: x.email || x.data.email || "" })),
-        clawbacks: (shared && shared.data && shared.data.clawbacks) || [] };
-    },
-    async putBonus(b) {
-      const rows = [{ id: 0, email: null, data: { clawbacks: b.clawbacks || [] } }, ...(b.plans || []).map(p => ({ id: p.id, email: p.email || null, data: p }))];
-      const r = await Auth.fetch(`${cfg.supabaseUrl}/rest/v1/crm_bonus?on_conflict=id`, { method: "POST", headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(rows) });
-      return r.ok;
-    },
     /* Team admin (super admins only): Edge Function crm-admin holds the service key, never the browser. */
     async team(action, payload) {
       const r = await Auth.fetch(`${cfg.supabaseUrl}/functions/v1/crm-admin`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ action }, payload || {})) });
@@ -125,12 +111,9 @@
   const isEmptyDoc = (d) => !d || !d.settings || !Array.isArray(d.deals);
 
   /* Roles. admin = super admin (everything). sales = everything except Settings. ops = everything except Settings
-   * (everyone sees the Scorecard, but only their own bonus plan). Bonus plans are kept out of the shared row (table
-   * crm_bonus: admins read all, everyone else only their own), and the database refuses settings changes from anyone but an admin. */
+   * and the database refuses settings changes from anyone but an admin. */
   const ROLE_LABEL = { admin: "Super admin", sales: "Sales", ops: "Operations" };
-  /* Scorecard is admin-only for now (Karan to say when Anirban and Ria should see their own). To open it up, add
-   * "sales" / "ops" here and restore the own-plan read policy on crm_bonus (see supabase/crm.sql). */
-  const SCREENS = { scorecard: ["admin"], setup: ["admin"] };
+  const SCREENS = { setup: ["admin"] };
 
   const Store = {
     mode: hasCloud ? "cloud" : "local",
@@ -146,24 +129,11 @@
     isAdmin() { return this.role === "admin"; },
     canSee(screen) { return !SCREENS[screen] || SCREENS[screen].includes(this.role); },
     roleLabel() { return ROLE_LABEL[this.role] || this.role; },
-    bonus: null,
-    /* Cloud docs never carry the bonus plan; put back the one this user may see (a blank plan for ops). */
-    _hydrate(data) {
-      const d = clone(data);
-      if (this.mode === "cloud" && d && d.settings) d.settings.bonus = clone(this.bonus || root.SEED.settings.bonus);
-      return d;
-    },
+    /* The shared row never carries a bonus plan (the database strips settings.bonus). */
+    _hydrate(data) { return clone(data); },
     _strip(data) {
       if (this.mode === "cloud" && data && data.settings) { const { bonus, ...rest } = data.settings; data.settings = rest; }
       return data;
-    },
-    async saveBonus(b) {
-      if (this.mode !== "cloud") return true;
-      if (!this.isAdmin()) return false;
-      this.bonus = clone(b);
-      const ok = await Cloud.putBonus(b);
-      if (!ok) this._setStatus("error", "Bonus plan not saved");
-      return ok;
     },
     onChange(f) { this.listeners.push(f); },
     onStatus(f) { this.statusListeners.push(f); },
@@ -186,7 +156,6 @@
       try {
         this.role = await Cloud.role(Auth.user.id);
         if (!this.role) return "norole";
-        this.bonus = await Cloud.bonus();
         const row = await Cloud.get();
         this._seenAt = row.updated_at; this.lastBy = row.updated_by;
         this.needsSeed = isEmptyDoc(row.data);
@@ -252,10 +221,10 @@
       if (!this._guard(adminOnly)) return false;
       this._do({ kind: "setPath", path, value }); if (label) this.log(path.split(".")[0], "-", "update", label); return true;
     },
-    reset() { if (!this._guard(true)) return; this._do({ kind: "replace", db: root.SEED }); this.saveBonus(root.SEED.settings.bonus); this.log("system", "-", "reset", "Reset to starting data"); this.needsSeed = false; this.refreshFpa(); },
+    reset() { if (!this._guard(true)) return; this._do({ kind: "replace", db: root.SEED }); this.log("system", "-", "reset", "Reset to starting data"); this.needsSeed = false; this.refreshFpa(); },
     seed() { return this.reset(); },
     export() { return JSON.stringify(this.db, null, 2); },
-    import(json) { if (!this._guard(true)) return; const d = JSON.parse(json); if (isEmptyDoc(d)) throw new Error("Not an Indexed CRM export"); if (d.settings.bonus && d.settings.bonus.retention) this.saveBonus(d.settings.bonus); else d.settings.bonus = clone(this.db.settings.bonus); this._do({ kind: "replace", db: d }); this.log("system", "-", "import", "Data imported"); this.needsSeed = false; this.refreshFpa(); },
+    import(json) { if (!this._guard(true)) return; const d = JSON.parse(json); if (isEmptyDoc(d)) throw new Error("Not an Indexed CRM export"); if (d.settings) delete d.settings.bonus; this._do({ kind: "replace", db: d }); this.log("system", "-", "import", "Data imported"); this.needsSeed = false; this.refreshFpa(); },
 
     /* ---------- save / sync ---------- */
     persist() {
@@ -303,7 +272,6 @@
         const fpa = this.db.fpa;
         this._seenAt = row.updated_at; this.lastBy = row.updated_by; this._base = row.data;
         this.needsSeed = isEmptyDoc(row.data);
-        { const b = await Cloud.bonus(); if (b) this.bonus = b; }
         this.db = this._hydrate(this.needsSeed ? root.SEED : row.data);
         if (fpa && fpa.live) this.db.fpa = fpa;
         this._setStatus(this.needsSeed ? "empty" : "synced");

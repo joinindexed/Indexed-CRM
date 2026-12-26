@@ -76,11 +76,7 @@ window.SEED = {
       "Churned"
     ],
     "staleDays": 14,
-    "renewalRadarDays": 90,
-    "bonus": {
-      "plans": [],
-      "clawbacks": []
-    }
+    "renewalRadarDays": 90
   },
   "openingBook": [],
   "fpa": {

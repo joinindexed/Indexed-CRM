@@ -3,7 +3,7 @@
 One JSON document (`db`). Each collection maps 1:1 to a table when the shared backend lands.
 
 ## settings
-`goalYear`, `goal`, `stages[{id,name,prob}]`, `dealTypes`, `channels`, `sourcers`, `lossReasons`, `staleDays`, `renewalRadarDays`, `bonus{person, annualVariable, retention{weight,floor,cap,openingDate}, newBusiness{basis,creditSourcer,slabs[{from,to,rate}]}}`
+`goalYear`, `goal`, `stages[{id,name,prob}]`, `dealTypes`, `channels`, `sourcers`, `lossReasons`, `staleDays`, `renewalRadarDays`
 
 ## accounts
 `id, name, entity (BH|BC), status (Active|Prospect|Churned), icp, industry, mrr, contractEnd, autoRenew, renewTermMonths, noticeDays, owner, website, fpaClient, notes, contracts[]`
@@ -27,9 +27,6 @@ Derived values:
 
 ## activities
 `id, accountId, dealId?, type (Call|Email|Meeting|Note|Proposal), date, by, note`
-
-## openingBook
-`[{accountId, mrr}]`: the MRR snapshot at the retention plan start (1 Dec 2026, $41,041).
 
 ## fpa
 `{syncedAt, source, rows[{accountId, month 'YYYY-MM', amount}]}`: booked invoices from the FP&A AR pipeline.
