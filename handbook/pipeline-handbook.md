@@ -2,7 +2,12 @@
 ## How to keep the pipeline right
 A handbook for operations · about 10 minutes to read
 
-> [!note] Your job in one line
+| Role | Who |
+|---|---|
+| **Responsible** (runs the pipeline day to day) | Ria, operations |
+| **Oversight** | Karan |
+
+> [!note] TL;DR
 > Every live conversation with a client or lead is a row in the pipeline sheet, and that row is always true today: right stage, right numbers, a dated next step. The CRM reads from the sheet, so if the sheet is right, everything is right.
 
 ## Why this matters
@@ -193,4 +198,4 @@ Use the **Open pipeline** filter view in the sheet (Data → Filter views) to se
 ## Using Claude with this handbook
 You can ask Claude anything about the pipeline: "A client said yes on a call but hasn't signed. What do I change?" Claude answers from this handbook. If the answer isn't in here, ask Karan, and we'll add it.
 
-*Version: 26 Dec 2026 (2). This handbook is updated every time the pipeline sheet or the CRM changes.*
+*Version: 26 Dec 2026 (3). This handbook is updated every time the pipeline sheet or the CRM changes.*
