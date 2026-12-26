@@ -5,10 +5,7 @@
 --   crm_roles   who can use the CRM:
 --                 admin  super admin: everything, including Settings and the Scorecard
 --                 sales  sales leader / salesperson: everything except Settings
---                 ops    operations: enters data; everything except Settings and the Scorecard
---   crm_bonus   bonus plans: row 0 = shared clawback list, rows 1+ = one plan each (email = whose plan).
---               Admins read all; everyone else reads only their own plan (and row 0). Only admins write:
---               admin and sales read it, only admin changes it.
+--                 ops    operations: enters data; everything except Settings
 --   crm_data    one shared row (id = 1) holding the whole CRM document as jsonb. Saves are conditional on
 --               updated_at, so two people editing at once never overwrite each other.
 --   fpa_booked  a copy of FP&A booked revenue per client per invoice month, written ONLY by the hourly sync job
@@ -27,7 +24,7 @@
 --      Use 'sales' or 'ops' for others.
 --
 -- Rollback:
---   drop table if exists public.fpa_booked, public.crm_bonus, public.crm_data, public.crm_roles cascade;
+--   drop table if exists public.fpa_booked, public.crm_data, public.crm_roles cascade;
 --   drop function if exists public.crm_role(), public.crm_stamp(), public.crm_guard();
 
 begin;
@@ -52,17 +49,8 @@ create table if not exists public.crm_data (
 );
 insert into public.crm_data (id) values (1) on conflict (id) do nothing;
 
-create table if not exists public.crm_bonus (
-  id         int primary key,
-  email      text,
-  data       jsonb not null default '{}'::jsonb,
-  updated_at timestamptz not null default now(),
-  updated_by text not null default ''
-);
--- First run: move the bonus plan out of the shared document.
-insert into public.crm_bonus (id, data)
-select 1, coalesce(data #> '{settings,bonus}', '{}'::jsonb) from public.crm_data where id = 1
-on conflict (id) do nothing;
+-- No bonus or commission data is kept in this project. Remove any table left from older versions:
+drop table if exists public.crm_bonus;
 
 create table if not exists public.fpa_booked (
   client     text not null,
@@ -91,10 +79,7 @@ begin
 end $$;
 drop trigger if exists crm_stamp on public.crm_data;
 create trigger crm_stamp before update on public.crm_data for each row execute function public.crm_stamp();
-drop trigger if exists crm_stamp on public.crm_bonus;
-create trigger crm_stamp before update on public.crm_bonus for each row execute function public.crm_stamp();
-
--- Guard on the shared document: the bonus plan never lands in it, and only an admin can change settings.
+-- Guard on the shared document: no bonus plan ever lands in it, and only an admin can change settings.
 -- (auth.uid() is null in the SQL editor and for the service key, which are not restricted.)
 create or replace function public.crm_guard()
 returns trigger language plpgsql security definer set search_path = public as $$
@@ -124,28 +109,6 @@ create policy "crm: role holders write" on public.crm_data
   for update to authenticated
   using ((select public.crm_role()) in ('admin', 'sales', 'ops'))
   with check ((select public.crm_role()) in ('admin', 'sales', 'ops'));
-
--- ── crm_bonus ──  one row per person's plan (id >= 1, email = whose plan) plus row 0 (shared clawback list).
-alter table public.crm_bonus drop constraint if exists crm_bonus_id_check;
-alter table public.crm_bonus add column if not exists email text;
-alter table public.crm_bonus enable row level security;
-revoke all on public.crm_bonus from anon;
-revoke delete, truncate on public.crm_bonus from authenticated;
-grant select, insert, update on public.crm_bonus to authenticated;
-drop policy if exists "crm: admin and sales read bonus" on public.crm_bonus;
-drop policy if exists "crm: admin writes bonus" on public.crm_bonus;
-drop policy if exists "crm: read own bonus plan" on public.crm_bonus;
-drop policy if exists "crm: admin updates bonus" on public.crm_bonus;
-drop policy if exists "crm: admin inserts bonus" on public.crm_bonus;
--- For now only admins read bonus plans (Scorecard hidden from Anirban and Ria). To let each person read their own
--- plan again, use:  using ((select public.crm_role()) = 'admin' or (id = 0 and (select public.crm_role()) is not null)
---   or ((select public.crm_role()) is not null and lower(email) = lower((select auth.jwt() ->> 'email'))))
-create policy "crm: read own bonus plan" on public.crm_bonus
-  for select to authenticated using ((select public.crm_role()) = 'admin');
-create policy "crm: admin updates bonus" on public.crm_bonus
-  for update to authenticated using ((select public.crm_role()) = 'admin') with check ((select public.crm_role()) = 'admin');
-create policy "crm: admin inserts bonus" on public.crm_bonus
-  for insert to authenticated with check ((select public.crm_role()) = 'admin');
 
 -- ── crm_roles ──  each user reads only their own row; roles are changed in the dashboard / SQL editor.
 alter table public.crm_roles enable row level security;
