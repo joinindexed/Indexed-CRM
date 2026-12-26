@@ -122,3 +122,6 @@ node build.js --demo               # dist/demo.html: offline demo with the start
 2. **MCP server.** Tools like `get_goal`, `list_deals`, `upsert_deal`, `log_activity`, running on Railway with the service key next to `indexed-fpa-mcp`, so Claude and the Indexed brain can read and write.
 3. **Inputs automation.** Automate each channel once its source is defined: outbound inboxes, LinkedIn, the Upwork tracker, ads, content analytics.
 4. **Weekly digest to Slack.** Goal progress, movement, overdue next steps.
+
+## Pipeline handbook (operations)
+`handbook/pipeline-handbook.md` is the how-to for whoever maintains the pipeline (Ria). `node handbook/build.js` turns it into a Word file and a Claude skill (`handbook/dist/`). Update it with every change that affects the sheet or the CRM; see `CLAUDE.md`.
