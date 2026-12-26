@@ -13,7 +13,7 @@ and any new rule agreed with Karan (e.g. when to add a deal, who pushes, FP&A ha
 Then:
 1. Bump the version line at the end of the handbook (date + nothing else).
 2. Run `node handbook/build.js` and commit the rebuilt files in `handbook/`.
-3. Replace both Drive copies (the Drive connector can't overwrite a file: upload new copies to the same folder, trash the old ones, share with ria@joinindexed.com as viewer, and update the ids here), then tell Karan the handbook changed and Ria re-uploads the skill zip (the skill also reads the latest handbook from GitHub when it can).
+3. **Never delete, trash or replace the Drive handbook** (`1aG68PKSwXh85d-mXxNJk6fg9X-uXMkp_`, shared with Ria: https://docs.google.com/document/d/1aG68PKSwXh85d-mXxNJk6fg9X-uXMkp_/edit). Karan's instruction: every change goes into this same file. The Drive and Docs connectors can't overwrite a .docx's content, so send Karan the rebuilt .docx and ask him to use Drive → right-click the file → File information → Manage versions → Upload new version (the link stays the same). The skill zip (`1O8OZ1PPDvwsLSnsDbLP-lfNdsqYZI1Og`) is updated the same way. Then tell Ria the handbook changed (the skill also reads the latest handbook from GitHub when it can).
 
 Write the handbook for a non-technical reader: plain steps, exact column, stage and menu names, no code or table names.
 Never put tokens, passwords, keys or client revenue figures in it: the repository is public.
