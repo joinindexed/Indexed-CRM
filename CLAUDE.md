@@ -2,7 +2,7 @@
 
 ## Keep Ria's pipeline handbook and skill in step with every change
 `handbook/pipeline-handbook.md` is the operations handbook for the pipeline sheet and the CRM. It is the single source for:
-- the Word handbook, `handbook/dist/Indexed Pipeline - Handbook.docx` (Drive copy: file id `1aG68PKSwXh85d-mXxNJk6fg9X-uXMkp_`), and
+- the shared **Google Doc** "Indexed Pipeline - Handbook" (id `19tsZgHQSWC7sKZzie4D-fz6SJFaiLgF0h9IMe689NHM`, https://docs.google.com/document/d/19tsZgHQSWC7sKZzie4D-fz6SJFaiLgF0h9IMe689NHM/edit, shared with Ria, Anjan and Anirban as editors), plus a Word build at `handbook/dist/Indexed Pipeline - Handbook.docx`, and
 - the Claude skill `indexed-pipeline-ops` (`handbook/skill/`, zipped to `handbook/dist/indexed-pipeline-ops.zip`; Drive copy: file id `1O8OZ1PPDvwsLSnsDbLP-lfNdsqYZI1Og`).
 
 **Whenever a change affects how someone maintains the pipeline**, update the handbook in the same change. That includes:
@@ -13,7 +13,7 @@ and any new rule agreed with Karan (e.g. when to add a deal, who pushes, FP&A ha
 Then:
 1. Bump the version line at the end of the handbook (date + nothing else).
 2. Run `node handbook/build.js` and commit the rebuilt files in `handbook/`.
-3. **Never delete, trash or replace the Drive handbook** (`1aG68PKSwXh85d-mXxNJk6fg9X-uXMkp_`, shared with Ria: https://docs.google.com/document/d/1aG68PKSwXh85d-mXxNJk6fg9X-uXMkp_/edit). Karan's instruction: every change goes into this same file. The Drive and Docs connectors can't overwrite a .docx's content, so send Karan the rebuilt .docx and ask him to use Drive → right-click the file → File information → Manage versions → Upload new version (the link stays the same). The skill zip (`1O8OZ1PPDvwsLSnsDbLP-lfNdsqYZI1Og`) is updated the same way. Then tell Ria the handbook changed (the skill also reads the latest handbook from GitHub when it can).
+3. **Edit the Google Doc in place** with the Google Docs tools (replace text, insert rows, etc.). **Never delete, trash, replace or re-upload it**: it is shared and its link must not change (Karan's instruction). Before editing, read the Doc and copy into the markdown any edits people made there directly, so the source and the Doc stay identical. The skill zip on Drive (`1O8OZ1PPDvwsLSnsDbLP-lfNdsqYZI1Og`) can't be overwritten; the skill reads the latest handbook from GitHub, so only send Ria a new zip after a big change. Then tell Karan what changed.
 
 Write the handbook for a non-technical reader: plain steps, exact column, stage and menu names, no code or table names.
 Never put tokens, passwords, keys or client revenue figures in it: the repository is public.
